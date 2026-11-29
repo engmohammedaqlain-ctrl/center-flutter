@@ -13,6 +13,7 @@ import '../data/realtime.dart';
 import '../data/share_inbox.dart';
 import '../data/store.dart';
 import '../data/subject_order.dart';
+import 'self_profile.dart';
 import '../data/schedule_files.dart';
 import '../data/school_calendar.dart';
 import '../models/models.dart';
@@ -598,6 +599,10 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
               // رقم الهوية لا يُعرض: الشاشة قد تكون مفتوحة أمام الآخرين
               sub: isParent ? 'ولي الأمر: $parentName' : [studentName, details].where((s) => s.isNotEmpty).join(' · '),
               onExit: widget.onExit,
+              // «ملفي» للطالب وحده: ولي الأمر يرى ابنه في شريط الأبناء
+              action: !isParent && student != null
+                  ? StudentSelfButton(student: student, classLine: details, color: Noon.onInkSoft)
+                  : null,
             ),
             if (data?.cachedAt case final at?)
               Container(
