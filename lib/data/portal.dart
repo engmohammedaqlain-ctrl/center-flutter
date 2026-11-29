@@ -57,6 +57,9 @@ const _portalStudentCols = 'id,first_name,last_name,full_name,section,grade_leve
 
 String _inList(Iterable<String> values) => 'in.(${values.map((v) => '"$v"').join(',')})';
 
+/// معرّفات الدفعة الواحدة في in(): نحو 7 آلاف حرف لمعرّفات UUID بعلامات تنصيصها المرمّزة
+const _idChunk = 150;
+
 /// صفوف لا بدّ أن تصل. `null` من [supabaseSelect] يعني أن السحابة لم تُجب،
 /// فيُرمى بدل أن يُبتلع كأنه «لا صفوف»: القارئ عنده كاشٌ يعرضه ومؤشر اتصال
 /// يرفعه — وابتلاعه كان يُري المعلم سحابةً خضراء وهو بلا شبكة.
@@ -1604,34 +1607,52 @@ class PortalService {
   ) async {
     final filters = {...tenant, 'grade_level': _inList(grades)};
     // المنظر قد ينجح بلا صفوف لقيد RLS — عندها يُجرَّب الجدول قبل الاستسلام،
-    // وإلا بقي كشف الشعبة فارغاً والسحابة مليئة بطلابها.
-    final viaView = await supabaseSelect('portal_students', filters: filters, columns: _portalStudentCols);
+    // وإلا بقي كشف الشعبة فارغاً والسحابة مليئة بطلابها. مراحل المعلم قد تكون المدرسة
+    // كلها (أكثر من 1000 طالب): كلها صفحةً صفحة.
+    final viaView = await supabaseSelectAll('portal_students', filters: filters, columns: _portalStudentCols);
     if (viaView != null && viaView.isNotEmpty) {
       return [for (final r in viaView) Student.fromCloud(_withFullName(r))];
     }
-    final rows = await supabaseSelect('students', filters: filters, columns: _portalStudentCols);
+    final rows = await supabaseSelectAll('students', filters: filters, columns: _portalStudentCols);
     if (rows != null) return [for (final r in rows) Student.fromCloud(_withFullName(r))];
     return viaView == null ? null : const [];
   }
 
-  /// `null` = لم تُجب السحابة. القائمة الفارغة = أجابت ولا طلاب.
+  /// طلاب التسجيلات النشطة لمجموعات المعلم، بمجموعاتهم لا بقائمة معرّفاتهم: السيرفر يحلّها
+  /// (portal_group_students) بطلب POST بلا حد طول. القائمة في الرابط كانت تتجاوز حده لمعلم
+  /// له مئات الطلاب فتُرفض (المستر، 11/2026). `null` = لم تُجب السحابة.
+  Future<List<Map<String, dynamic>>?> _groupStudentRows(Iterable<String> groupIds) async {
+    final ids = groupIds.toList();
+    if (ids.isEmpty) return const [];
+    final rows = await supabaseRpcAll('portal_group_students', {'p_group_ids': ids});
+    return rows == null ? null : [for (final r in rows) _withFullName(r)];
+  }
+
+  /// أسماء طلاب بمعرّفاتهم، على دفعات تتسع لها روابطها. `null` = لم تُجب السحابة.
+  /// القائمة الفارغة = أجابت ولا طلاب.
   Future<List<Map<String, dynamic>>?> _portalStudentRows(
-    Set<String> enrolledIds,
+    Set<String> ids,
     Map<String, String> tenant,
   ) async {
-    if (enrolledIds.isEmpty) return const [];
-    final idFilter = {'id': _inList(enrolledIds)};
-
-    final viaView = await supabaseSelect(
-      'portal_students',
-      filters: {...tenant, ...idFilter},
-      columns: _portalStudentCols,
-    );
-    if (viaView != null && viaView.isNotEmpty) return [for (final r in viaView) _withFullName(r)];
-
-    final rows = await supabaseSelect('students', filters: idFilter, columns: _portalStudentCols);
-    if (rows != null) return [for (final r in rows) _withFullName(r)];
-    return viaView == null ? null : const [];
+    if (ids.isEmpty) return const [];
+    final all = ids.toList();
+    final out = <Map<String, dynamic>>[];
+    for (var i = 0; i < all.length; i += _idChunk) {
+      final idFilter = {'id': _inList(all.skip(i).take(_idChunk))};
+      final viaView = await supabaseSelectAll(
+        'portal_students',
+        filters: {...tenant, ...idFilter},
+        columns: _portalStudentCols,
+      );
+      if (viaView != null && viaView.isNotEmpty) {
+        out.addAll([for (final r in viaView) _withFullName(r)]);
+        continue;
+      }
+      final rows = await supabaseSelectAll('students', filters: idFilter, columns: _portalStudentCols);
+      if (rows == null && viaView == null) return null;
+      out.addAll([for (final r in rows ?? const <Map<String, dynamic>>[]) _withFullName(r)]);
+    }
+    return out;
   }
 
   /// بحث أسماء طلاب بمعرّفاتهم — لسجل التقييمات حين يغيب الطالب عن كشف الشعبة الحالية.
@@ -1704,17 +1725,13 @@ class PortalService {
     final subjectName = {for (final s in subjects) s.id: s.name};
     final rooms = {for (final r in at(4)) '${r['id']}': r};
 
-    // طلاب التسجيلات فقط — عبر portal_students إن وُجدت (بلا PII)، وإلا أعمدة محدودة
+    // تسجيلات مجموعاته كلها (قد تتجاوز 1000) وطلابها بلا PII
     final enrollmentRows = groups.isEmpty
         ? const <Map<String, dynamic>>[]
-        : await supabaseSelect('enrollments', filters: {'group_id': _inList(groups.map((g) => g.id))});
+        : await supabaseSelectAll('enrollments', filters: {'group_id': _inList(groups.map((g) => g.id))});
     if (enrollmentRows == null) complete = false;
     final enrollments = enrollmentRows ?? const <Map<String, dynamic>>[];
-    final enrolledIds = {
-      for (final e in enrollments)
-        if ('${e['status'] ?? 'active'}' == 'active') '${e['student_id']}',
-    }..removeWhere((id) => id.isEmpty);
-    final studentRows = await _portalStudentRows(enrolledIds, tenant);
+    final studentRows = await _groupStudentRows(groups.map((g) => g.id));
     if (studentRows == null) complete = false;
     var students = (studentRows ?? const <Map<String, dynamic>>[]).map(Student.fromCloud).toList();
 

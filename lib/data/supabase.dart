@@ -501,6 +501,63 @@ Future<List<Map<String, dynamic>>?> supabaseSelect(
   }
 }
 
+/// حد Supabase للرد الواحد: ما بعده يُقطع بلا أي خطأ.
+const cloudPageSize = 1000;
+
+/// كل صفوف استعلام صفحةً صفحة بترتيب ثابت ([order]، حتى لا تُسقط الصفحات صفاً).
+///
+/// [supabaseSelect] وحده يقف عند 1000 صف بصمت: طلاب مراحل معلم يدرّس الخامس حتى الحادي
+/// عشر هم المدرسة كلها، فكانت تُقطع ويظهر بعض شعبه بلا طلاب (المستر، 11/2026).
+/// `null` عند فشل أي صفحة، فلا تُعرض نتيجة ناقصة كأنها كاملة.
+Future<List<Map<String, dynamic>>?> supabaseSelectAll(
+  String table, {
+  Map<String, String> filters = const {},
+  String columns = '*',
+  String order = 'id',
+}) async {
+  final all = <Map<String, dynamic>>[];
+  for (var offset = 0;; offset += cloudPageSize) {
+    final page = await supabaseSelect(
+      table,
+      filters: filters,
+      columns: columns,
+      order: order,
+      limit: cloudPageSize,
+      offset: offset,
+    );
+    if (page == null) return null;
+    all.addAll(page);
+    if (page.length < cloudPageSize) return all;
+  }
+}
+
+/// دالة تُرجع صفوفاً، كلها صفحةً صفحة كـ [supabaseSelectAll]. المعاملات في جسم POST
+/// فلا حد لطولها. `null` عند فشل أي صفحة.
+Future<List<Map<String, dynamic>>?> supabaseRpcAll(
+  String function,
+  Map<String, dynamic> args, {
+  String order = 'id',
+}) async {
+  await SupabaseAuth.ensureFresh();
+  final all = <Map<String, dynamic>>[];
+  for (var offset = 0;; offset += cloudPageSize) {
+    final uri = Uri.parse('${SupabaseConfig.url}/rest/v1/rpc/$function').replace(
+      queryParameters: {'order': order, 'limit': '$cloudPageSize', 'offset': '$offset'},
+    );
+    try {
+      final res = await cloudRequest('POST', uri, headers: SupabaseConfig.authHeaders, body: jsonEncode(args));
+      if (res.statusCode >= 400) return null;
+      final data = jsonDecode(res.body);
+      if (data is! List) return null;
+      final page = data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      all.addAll(page);
+      if (page.length < cloudPageSize) return all;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// إدراج أو تحديث صفوف. [onConflict] يحدّد عمود التصالح حين يختلف المفتاح
 /// الطبيعي عن `id` — مثل `attendance` وقيده على (الجلسة، الطالب).
 Future<void> supabaseUpsert(

@@ -30,6 +30,7 @@ void main() {
 
   group('حضور المعلم', _attendanceTests);
   group('أعمدة طلاب البوابة', _columnsTests);
+  group('معلم له مئات الطلاب', _largeRosterTests);
 
   test('مع تسجيلات ناقصة: طلاب الشعبة يُضافون لمن سُجّل', () async {
     final data = await http.runWithClient(
@@ -185,6 +186,89 @@ void _attendanceTests() {
     final mark = (upserts['attendance']!.first as List).first as Map<String, dynamic>;
     expect(mark['id'], 'att_ses_room_r1_2026-09-20_s1');
     expect(mark['status'], 'absent');
+  });
+}
+
+/// المستر (11/2026): معلم مراحله الخامس حتى الحادي عشر — طلاب مراحله المدرسة كلها، فكان
+/// الرد يُقطع عند 1000 صف بصمت، وأسماء مسجّليه بقائمة معرّفات في الرابط تتجاوز حده.
+void _largeRosterTests() {
+  test('طلاب المراحل كلها صفحةً صفحة، والمسجّلون من دالة السيرفر بلا قائمة في الرابط', () async {
+    const total = 1250;
+    final gradeStudents = [
+      for (var i = 0; i < total; i++)
+        {
+          'id': 's${i.toString().padLeft(4, '0')}',
+          'full_name': 'طالب $i',
+          'section': i.isEven ? 'شعبة (أ)' : 'شعبة (ب)',
+          'grade_level': 'عاشر',
+          'status': 'active',
+        },
+    ];
+    final asked = <Uri>[];
+
+    final data = await http.runWithClient(
+      () => const PortalService().teacherData(_teacher),
+      () => MockClient((request) async {
+        final path = request.url.path;
+        asked.add(request.url);
+        if (path.endsWith('/teachers')) {
+          return _json([
+            {'id': 't1', 'name': 'أ. هدى البنا', 'tenant_id': 'tenant-1'},
+          ]);
+        }
+        if (path.endsWith('/groups')) {
+          return _json([
+            {
+              'id': 'g1',
+              'name': 'اللغة الإنجليزية',
+              'subject_id': 'sub1',
+              'teacher_id': 't1',
+              'room_id': 'r1',
+              'grade_level': 'عاشر',
+              'status': 'active',
+              'tenant_id': 'tenant-1',
+            },
+          ]);
+        }
+        if (path.endsWith('/rooms')) {
+          return _json([
+            {'id': 'r1', 'name': 'شعبة (أ)', 'grade_level': 'عاشر', 'tenant_id': 'tenant-1'},
+          ]);
+        }
+        if (path.endsWith('/enrollments')) {
+          return _json([
+            {'id': 'e1', 'group_id': 'g1', 'student_id': 'x1', 'status': 'active'},
+          ]);
+        }
+        if (path.endsWith('/rpc/portal_group_students')) {
+          expect(jsonDecode(request.body), {
+            'p_group_ids': ['g1'],
+          });
+          return _json([
+            {'id': 'x1', 'full_name': 'طالب مسجّل من شعبة أخرى', 'section': 'شعبة (ج)', 'grade_level': 'عاشر', 'status': 'active'},
+          ]);
+        }
+        if (path.endsWith('/portal_students')) {
+          // كالسحابة: 1000 صف بالكثير في الرد الواحد
+          final q = request.url.queryParameters;
+          final offset = int.parse(q['offset'] ?? '0');
+          final limit = int.parse(q['limit'] ?? '1000').clamp(0, 1000);
+          return _json(gradeStudents.skip(offset).take(limit).toList());
+        }
+        return _json([]);
+      }),
+    );
+
+    final roster = data.classes.first.students;
+    expect(roster.where((s) => s.fullName == 'طالب مسجّل من شعبة أخرى'), hasLength(1));
+    // نصف المرحلة في شعبة (أ)، ومنهم من بعد الصف الألف
+    expect(roster.where((s) => s.fullName.startsWith('طالب ') && s.fullName != 'طالب مسجّل من شعبة أخرى'), hasLength(total ~/ 2));
+    expect(roster.map((s) => s.fullName), contains('طالب 1248'));
+    expect(
+      asked.where((u) => u.path.endsWith('/portal_students') && (u.queryParameters['id'] ?? '').isNotEmpty),
+      isEmpty,
+      reason: 'لا قائمة معرّفات طلاب في الرابط',
+    );
   });
 }
 
