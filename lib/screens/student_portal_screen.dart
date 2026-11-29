@@ -682,6 +682,10 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
   // ── المودل ────────────────────────────────────────────────────────────────
 
   List<Widget> _moodleTab() {
+    // المدرسة تحجب المودل عن غير المسدد: القاعدة لا ترسل وحداته، فسطر واحد بدل «لا وحدات»
+    if (data!.moodleHeld) {
+      return const [NEmpty(text: 'المودل يفتح بعد تسديد المستحقات', icon: Icons.menu_book_outlined)];
+    }
     final subjects = data!.subjects;
     return [
       // مواد الطالب كبسولات قابلة للتمرير، والفصل تحتها

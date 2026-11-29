@@ -518,6 +518,7 @@ class Student {
     this.originalArea = '',
     this.healthStatus = 'سليم',
     this.orphanStatus = '',
+    this.unpaidHoldExempt = false,
     this.medicalCondition = '',
     this.parentJob = '',
     this.parentSecondaryPhone = '',
@@ -581,6 +582,9 @@ class Student {
 
   /// `father` أو `mother` أو `both`، والفارغ غير يتيم — `orphan_status`.
   String orphanStatus;
+
+  /// مستثنى من حجب العلامات والمودل لعدم السداد (قرار الإدارة) — `unpaid_hold_exempt`.
+  bool unpaidHoldExempt;
   String medicalCondition;
   String parentJob;
   String parentSecondaryPhone;
@@ -673,6 +677,7 @@ class Student {
       'original_area': originalArea,
       'health_status': healthStatus,
       'orphan_status': orphanStatus.isEmpty ? null : orphanStatus,
+      'unpaid_hold_exempt': unpaidHoldExempt,
       'medical_condition': medicalCondition,
       'parent_job': parentJob,
       'parent_secondary_phone': parentSecondaryPhone,
@@ -753,6 +758,7 @@ class Student {
       originalArea: '${m['original_area'] ?? ''}',
       healthStatus: '${m['health_status'] ?? 'سليم'}',
       orphanStatus: '${m['orphan_status'] ?? ''}',
+      unpaidHoldExempt: m['unpaid_hold_exempt'] == true,
       medicalCondition: '${m['medical_condition'] ?? ''}',
       parentJob: '${m['parent_job'] ?? ''}',
       parentSecondaryPhone: '${m['parent_secondary_phone'] ?? ''}',

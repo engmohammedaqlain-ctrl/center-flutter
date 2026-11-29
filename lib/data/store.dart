@@ -4459,6 +4459,22 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     notifyListeners();
   }
 
+  /// استثناء الطالب من حجب غير المسدد (العلامات والمودل) — `handleHoldExempt`: قرار مالي، فلمن
+  /// يملك الخصم والإعفاء.
+  void setUnpaidHoldExempt(String studentId, bool exempt) {
+    requireFinanceAction('finance.discount');
+    final s = studentById(studentId);
+    if (s == null) throw StoreException('الطالب غير موجود');
+    if (s.unpaidHoldExempt == exempt) return;
+    s.unpaidHoldExempt = exempt;
+    s.updatedAt = _nowIso();
+    s.syncStatus = 'pending';
+    queuePendingSync(pendingSyncs, tableName: 'students', recordId: s.id, action: 'UPDATE', payload: s.toCloud());
+    markRecord('students', s.id);
+    markDirty(_pendingTable);
+    notifyListeners();
+  }
+
   /// ضمان وجود رمز بوابة لمعلم.
   String ensureTeacherPortalCode(Teacher t) {
     if (t.portalCode.trim().isNotEmpty) return t.portalCode;

@@ -634,6 +634,7 @@ class StudentPortalData {
     this.features,
     this.cachedAt,
     this.gradesHeld = false,
+    this.moodleHeld = false,
     this.subjectOrder = const {},
   });
 
@@ -647,6 +648,9 @@ class StudentPortalData {
 
   /// المدرسة تحجب العلامات حتى تسديد المستحقات (`portal_grades_held`)، فتُعرض جملة بدلها.
   final bool gradesHeld;
+
+  /// ومثلها المودل (`portal_moodle_held`): القاعدة لا ترسل وحداته، فتُعرض جملة بدل «لا وحدات».
+  final bool moodleHeld;
   final PortalAttendance attendance;
   final PortalFinance finance;
 
@@ -1443,6 +1447,8 @@ class PortalService {
       supabaseSelect('student_evaluations', filters: byStudent),
       // عليه قسط حلّ موعده والمدرسة تحجب علاماته: القاعدة لا ترسلها، وهذا ليُعرض السبب
       supabaseRpc('portal_grades_held', const {}),
+      // ومثلها المودل: الدالة تقف عند خيار المدرسة واستثناء الطالب
+      supabaseRpc('portal_moodle_held', const {}),
     ]);
 
     List<Map<String, dynamic>> at(int i) =>
@@ -1473,6 +1479,7 @@ class PortalService {
       'attendance': at(9),
       'evaluations': results[11] == true ? const <Map<String, dynamic>>[] : at(10),
       'grades_held': results[11] == true,
+      'moodle_held': results[12] == true,
       'sessions': sessionRows ?? const <Map<String, dynamic>>[],
       // نسخة ناقصة تُعرض ولا تُحفظ: لا تحلّ محل كاملة سابقة
       'complete': results.sublist(2, 11).every((r) => r != null) && sessionRows != null,
@@ -1581,6 +1588,7 @@ class PortalService {
       subjects: subjects,
       evaluations: evaluations,
       gradesHeld: gradesHeld,
+      moodleHeld: raw['moodle_held'] == true,
       subjectOrder: {
         for (final s in at('subjects'))
           if ('${s['name'] ?? ''}'.trim().isNotEmpty) '${s['name']}'.trim(): (s['order_index'] as num?)?.toInt(),
