@@ -17,6 +17,12 @@ const accessSections = <SectionDef>[
   SectionDef('students', 'الطلاب'),
   SectionDef('classes', 'الصفوف والشعب'),
   SectionDef('attendance', 'الحضور والغياب'),
+  SectionDef(
+    'attendance.staff',
+    'حضور وغياب الموظفين والإجازات',
+    hint: 'رصد دوام الموظفين والبت في طلبات إجازاتهم',
+    parent: 'attendance',
+  ),
   SectionDef('evaluations', 'العلامات'),
   SectionDef(
     'evaluations.edit',

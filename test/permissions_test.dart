@@ -212,4 +212,27 @@ void main() {
       expect(s.canOpenSection('students'), isFalse);
     });
   });
+
+  group('حضور وغياب الموظفين والإجازات', () {
+    test('فرع من الحضور، للمدير، وليس في قالب السكرتير', () {
+      expect(sectionDef('attendance.staff')?.parent, 'attendance');
+      expect(roleCanAccess('admin', 'attendance.staff'), isTrue);
+      expect(roleCanAccess('receptionist', 'attendance.staff'), isFalse);
+      expect(roleCanAccess('accountant', 'attendance.staff'), isFalse);
+    });
+
+    test('يبقى في القائمة المحفوظة من الويب ولا يُسقط بتعديلها من الجوال', () {
+      // كان الجوال يسقطه تبويباً مجهولاً، فيفقده الحساب أول ما تُعدَّل صلاحياته من الجوال
+      final stored = ['students', 'attendance', 'attendance.staff', accessFormatMarker, timetableFormatMarker];
+      expect(effectiveSections(stored, 'receptionist'), contains('attendance.staff'));
+      final edited = toggleSection(effectiveSections(stored, 'receptionist'), 'students');
+      expect(serializeSections(edited), contains('attendance.staff'));
+    });
+
+    test('منحه يمنح الحضور، وإخفاء الحضور يخفيه', () {
+      expect(toggleSection(const ['students'], 'attendance.staff'), ['students', 'attendance', 'attendance.staff']);
+      expect(toggleSection(const ['students', 'attendance', 'attendance.staff'], 'attendance'), ['students']);
+      expect(normalizeSections(const ['attendance.staff']), ['attendance', 'attendance.staff']);
+    });
+  });
 }

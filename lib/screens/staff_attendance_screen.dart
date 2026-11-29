@@ -539,7 +539,8 @@ class _StaffAttendanceViewState extends State<StaffAttendanceView> {
   }
 }
 
-/// الحضور: الطلاب للجميع، ودوام الموظفين وإجازاتهم للمدير وحده — `AttendancePage.tsx`.
+/// الحضور: الطلاب لكل من يرى الحضور، ودوام الموظفين وإجازاتهم لمن مُنح «حضور وغياب الموظفين
+/// والإجازات» (والمدير دائماً) — `AttendancePage.tsx`.
 class AttendanceHub extends StatefulWidget {
   const AttendanceHub({super.key});
 
@@ -554,7 +555,7 @@ class _AttendanceHubState extends State<AttendanceHub> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     // «الموظفون» أداة يطفئها المدير من خيارات المدرسة — `useToolOn('staff_attendance')`
-    if (!store.isAdminUser || !store.settings.toolOn('staff_attendance')) return const AttendanceScreen();
+    if (!store.can('attendance.staff') || !store.settings.toolOn('staff_attendance')) return const AttendanceScreen();
     return Column(
       children: [
         Padding(
