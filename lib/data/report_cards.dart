@@ -8,7 +8,7 @@ library;
 import '../models/models.dart';
 import 'school_calendar.dart';
 import 'academic_matching.dart';
-import 'arabic_search.dart';
+import 'subject_order.dart';
 import 'attendance_days.dart';
 import 'grading.dart';
 import 'store.dart';
@@ -41,20 +41,23 @@ class ReportCardStudent {
 }
 
 /// مواد الطالب بعلامة كل فصل ونتيجة السنة، بنظام علامات العام — `buildReportCardRows`.
-/// درجات خارج العام المعروض لا تدخل، والمواد بترتيب أبجدي ثابت فتتطابق شهادات الصف سطراً بسطر.
+/// درجات خارج العام المعروض لا تدخل، والمواد بترتيب المدرسة لها (ثابت: شهادات الصف تتطابق
+/// موادها سطراً بسطر). [subjectOrder] رقم المادة في ترتيب المدرسة (`order_index`).
 List<SubjectGradeSummary> buildReportCardRows(
   Iterable<Evaluation> evaluations,
   GradingSettings grading,
   String gradeLevel,
   String Function(String subjectId) subjectName, {
   AcademicYear? year,
+  int? Function(String subjectId)? subjectOrder,
 }) {
   final inYear = evaluations.where((e) {
     final d = e.evaluationDate.length >= 10 ? e.evaluationDate.substring(0, 10) : e.evaluationDate;
     return year == null || d.isEmpty || (d.compareTo(year.startsOn) >= 0 && d.compareTo(year.endsOn) <= 0);
   });
+  int? order(String id) => subjectOrder?.call(id);
   return subjectGradeSummaries(inYear, grading.scheme, subjectName, grading: grading, gradeLevel: gradeLevel)
-    ..sort((a, b) => compareArabicNames(a.subjectName, b.subjectName));
+    ..sort((a, b) => compareSubjects(a.subjectName, order(a.subjectId), b.subjectName, order(b.subjectId)));
 }
 
 /// علامة فصل للشهادة: المكتمل بعلامته، والجاري بعلامته الحالية ومعه نجمة.
@@ -179,6 +182,7 @@ ReportCardStudent studentReportCard(
       s.gradeLevel,
       (id) => store.subjectById(id)?.name ?? 'مادة',
       year: year,
+      subjectOrder: (id) => store.subjectById(id)?.orderIndex,
     ),
   );
 }

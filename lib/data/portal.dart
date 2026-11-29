@@ -634,12 +634,16 @@ class StudentPortalData {
     this.features,
     this.cachedAt,
     this.gradesHeld = false,
+    this.subjectOrder = const {},
   });
 
   final Student student;
   final PortalBranding branding;
   final List<PortalSubject> subjects;
   final List<StudentEvaluation> evaluations;
+
+  /// ترتيب المدرسة لموادها باسم المادة (`order_index`) — كما في الشهادة.
+  final Map<String, int?> subjectOrder;
 
   /// المدرسة تحجب العلامات حتى تسديد المستحقات (`portal_grades_held`)، فتُعرض جملة بدلها.
   final bool gradesHeld;
@@ -1431,7 +1435,7 @@ class PortalService {
       supabaseSelect('groups', filters: tenant),
       // أسماء المعلمين عبر portal_teachers (RLS للطالب) — جدول teachers محجوب عنه
       supabaseSelect('portal_teachers', filters: tenant, columns: 'id,name'),
-      supabaseSelect('subjects', filters: tenant, columns: 'id,name'),
+      supabaseSelect('subjects', filters: tenant, columns: 'id,name,order_index'),
       supabaseSelect('rooms', filters: tenant, columns: 'id,name'),
       supabaseSelect('installments', filters: byStudent),
       supabaseSelect('payments', filters: byStudent),
@@ -1577,6 +1581,10 @@ class PortalService {
       subjects: subjects,
       evaluations: evaluations,
       gradesHeld: gradesHeld,
+      subjectOrder: {
+        for (final s in at('subjects'))
+          if ('${s['name'] ?? ''}'.trim().isNotEmpty) '${s['name']}'.trim(): (s['order_index'] as num?)?.toInt(),
+      },
       attendance: PortalAttendance(
         total: marks.length,
         present: present,

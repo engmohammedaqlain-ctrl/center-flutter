@@ -8,6 +8,7 @@ import '../data/grading.dart';
 import '../data/monthly_averages.dart';
 import '../data/store.dart';
 import '../data/arabic_search.dart';
+import '../data/subject_order.dart';
 import '../models/models.dart';
 import 'report_cards_sheet.dart';
 import '../theme/app_colors.dart';
@@ -203,13 +204,14 @@ class _EvaluationsScreenState extends State<EvaluationsScreen> {
       return subject.isNotEmpty && subject != 'غير محدد' ? subject : g.name;
     }
 
-    // المواد بترتيب صفوفها كما في الإعدادات، ثم بأسمائها
+    // المواد بترتيب صفوفها كما في الإعدادات، ثم بترتيب المدرسة لموادها
     final titles = {for (final id in byGroup.keys) id: groupTitle(id)};
     final ranks = {for (final id in byGroup.keys) id: gradeRank(groupsById[id]?.gradeLevel ?? '')};
+    int? orderOf(String id) => store.subjectById(groupsById[id]?.subjectId ?? '')?.orderIndex;
     final groupIds = byGroup.keys.toList()
       ..sort((a, b) {
         final byGrade = ranks[a]!.compareTo(ranks[b]!);
-        return byGrade != 0 ? byGrade : compareArabicNames(titles[a]!, titles[b]!);
+        return byGrade != 0 ? byGrade : compareSubjects(titles[a]!, orderOf(a), titles[b]!, orderOf(b));
       });
     final classSelected = gradeFilter != 'all' || roomFilter != 'all';
 

@@ -1160,6 +1160,7 @@ class SubjectItem {
     this.gradeLevel = 'عام / كل المراحل',
     List<String>? gradeLevels,
     this.description = '',
+    this.orderIndex,
     this.academicYearId = '',
     this.syncStatus = 'synced',
     this.createdAt,
@@ -1176,6 +1177,9 @@ class SubjectItem {
   /// المراحل التي تُدرَّس فيها المادة؛ فارغة = كل المراحل.
   List<String> gradeLevels;
   String description;
+
+  /// ترتيب المدرسة للمادة؛ الفارغ = الترتيب المتعارف من اسمها (`compareSubjects`).
+  int? orderIndex;
   String academicYearId;
   String syncStatus;
   String? createdAt;
@@ -1200,6 +1204,7 @@ class SubjectItem {
       'grade_level': unique.isEmpty ? 'عام / كل المراحل' : unique.first,
       'grade_levels': unique,
       'description': description,
+      'order_index': orderIndex,
       'academic_year_id': academicYearId.isEmpty ? null : academicYearId,
       'created_at': createdAt,
       'updated_at': updatedAt,
@@ -1226,6 +1231,7 @@ class SubjectItem {
       gradeLevel: grades.isEmpty ? 'عام / كل المراحل' : grades.first,
       gradeLevels: grades,
       description: '${m['description'] ?? ''}',
+      orderIndex: (m['order_index'] as num?)?.toInt(),
       academicYearId: '${m['academic_year_id'] ?? ''}',
       syncStatus: '${m['sync_status'] ?? 'synced'}',
       createdAt: m['created_at']?.toString(),

@@ -45,6 +45,7 @@ const tableAllowedColumns = <String, List<String>>{
     'grade_level',
     'grade_levels',
     'description',
+    'order_index',
     'academic_year_id',
     'tenant_id',
     'created_at',
@@ -648,7 +649,7 @@ const nonTextColumns = <String, List<String>>{
     'tenant_id',
     'updated_at',
   ],
-  'subjects': ['created_at', 'grade_levels', 'tenant_id', 'updated_at'],
+  'subjects': ['created_at', 'grade_levels', 'order_index', 'tenant_id', 'updated_at'],
   'teacher_payouts': [
     'amount',
     'created_at',

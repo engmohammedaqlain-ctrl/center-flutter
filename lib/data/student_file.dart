@@ -105,6 +105,7 @@ Future<Uint8List?> buildStudentFile(AppStore store, Student student) async {
     student.gradeLevel,
     (id) => store.subjects.where((s) => s.id == id).firstOrNull?.name ?? 'مادة',
     year: year,
+    subjectOrder: (id) => store.subjectById(id)?.orderIndex,
   );
   double? resultOf(SubjectGradeSummary r) => r.yearGrade?.percent ?? r.term2.currentAverage ?? r.term1.currentAverage;
   final results = [for (final r in rows) if (resultOf(r) case final v?) v];

@@ -2084,7 +2084,9 @@ class _SubjectsTabState extends State<_SubjectsTab> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final q = search.text.trim();
-    final list = store.subjectsInViewedYear.where((s) {
+    // ترتيب المدرسة: نفسه في الشهادة والبوابة ودفتر العلامات
+    final ordered = store.orderedSubjects;
+    final list = ordered.where((s) {
       if (q.isEmpty) return true;
       return s.name.contains(q) ||
           s.code.toLowerCase().contains(q.toLowerCase()) ||
@@ -2135,7 +2137,12 @@ class _SubjectsTabState extends State<_SubjectsTab> {
                           ),
                           for (final s in list) ...[
                             const Divider(height: 1, thickness: 1, color: AppColors.line),
-                            _SubjectCard(subject: s),
+                            _SubjectCard(
+                              subject: s,
+                              // التقديم والتأخير على القائمة كاملة، لا على نتيجة بحث
+                              index: q.isEmpty ? ordered.indexOf(s) : null,
+                              count: ordered.length,
+                            ),
                           ],
                         ],
                       ),
@@ -2148,11 +2155,16 @@ class _SubjectsTabState extends State<_SubjectsTab> {
   }
 }
 
-/// مادة: اسمها، وتحته رمزها ومراحلها ووصفها، وعدد مدرّسيها في الطرف.
+/// مادة: اسمها، وتحته رمزها ومراحلها ووصفها، وعدد مدرّسيها في الطرف، و«تقديم» و«تأخير» يكتبان
+/// ترتيب المدرسة لموادها — `SubjectsSettings`.
 class _SubjectCard extends StatelessWidget {
-  const _SubjectCard({required this.subject});
+  const _SubjectCard({required this.subject, this.index, this.count = 0});
 
   final SubjectItem subject;
+
+  /// مكانها في القائمة كاملة؛ `null` أثناء البحث فلا تُرتَّب.
+  final int? index;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
@@ -2195,6 +2207,22 @@ class _SubjectCard extends StatelessWidget {
               style: const TextStyle(color: AppColors.faint, fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],
+          if (index case final i? when count > 1)
+            PopupMenuButton<int>(
+              tooltip: 'ترتيب المادة',
+              icon: const Icon(Icons.swap_vert_rounded, size: 20, color: AppColors.faint),
+              onSelected: (step) {
+                try {
+                  store.moveSubject(s.id, step);
+                } on StoreException catch (e) {
+                  showAppSnack(context, e.message, error: true);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: -1, enabled: i > 0, child: const Text('تقديم')),
+                PopupMenuItem(value: 1, enabled: i < count - 1, child: const Text('تأخير')),
+              ],
+            ),
         ],
       ),
       ),
