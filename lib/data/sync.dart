@@ -1175,6 +1175,36 @@ List<String> pickChangedIds(
       '${r['id']}',
 ];
 
+/// فحص النقص — `healMissing` في الويب: كل كم يُنظر فيه، وكل كم تُقارَن معرّفات الجداول كلها
+/// وأختامها بالسحابة ولو تساوى العدد. العدّ نفسه يجري بعد كل سحب (`_flagShortTables`).
+const healCheckMs = 6 * 60 * 60 * 1000;
+const healFullMs = 7 * 24 * 60 * 60 * 1000;
+
+/// مقارنة لم تكتمل (انقطاع أو مهلة): تُعاد بعد نصف ساعة بما بقي منها، لا بعد ست ساعات.
+const healRetryMs = 30 * 60 * 1000;
+
+/// ما زاد عن هذا من الناقص يُجلب الجدول كله صفحاتٍ بدل طلبات المعرّفات.
+const healFetchAll = 5000;
+
+/// فحص النقص المستحق الآن — `healMode`: لا شيء، أو عدّ (`count`)، أو مقارنة المعرّفات كلها
+/// (`full`). أول فحص على الجهاز كامل، ثم أسبوعياً: سجل زائد محلياً قد يغطي في العدد سجلاً
+/// ناقصاً، ونسخة أقدم من السحابة لا يكشفها العدد. [force] (سحب يدوي) لا ينتظر موعده.
+String healMode(int now, int? nextCheckAt, int? lastFullAt, {bool force = false}) {
+  if (!force && nextCheckAt != null && now < nextCheckAt) return 'none';
+  return lastFullAt == null || now - lastFullAt >= healFullMs ? 'full' : 'count';
+}
+
+/// ما يجلبه فحص النقص — `pickHealIds`: ما في السحابة وغاب عن الجهاز أو اختلف ختمه عنده، عدا
+/// ما في طابور الرفع (تعديله المحلي لم يصل السحابة بعد، فنسخة السحابة أقدم منه).
+List<String> pickHealIds(
+  List<Map<String, dynamic>> remote,
+  Map<String, String> localStamps,
+  Set<String> pendingIds,
+) => [
+  for (final id in pickChangedIds(remote, localStamps))
+    if (!pendingIds.contains(id)) id,
+];
+
 /// حذف قادم من السحابة يُطبَّق ما لم يكن للسجل تعديل معلّق، أو نسخة أُنشئت بعده.
 bool shouldApplyRemoteDelete({
   required bool existsLocally,
@@ -1627,7 +1657,8 @@ class SyncService {
     }
   }
 
-  Future<SyncResult> pull() async {
+  /// [forceHeal]: السحب اليدوي يفحص النقص بلا انتظار موعده — هو ما يضغطه من فقد بياناته.
+  Future<SyncResult> pull({bool forceHeal = false}) async {
     if (_syncing)
       return SyncResult(success: false, message: 'عملية مزامنة أخرى جارية');
     if (local.isMaster) {
@@ -1651,6 +1682,8 @@ class SyncService {
     _syncing = true;
     try {
       final result = await pullFromCloud(tenantId);
+      // ما فات الجهاز ولا يعود بالسحب التدريجي: مقارنة كاملة أول مرة ثم أسبوعياً
+      final pulled = result.pulled + await healIfDue(tenantId, force: forceHeal);
       // هوية المنشأة تصل ضمن السحب: تُقرأ فوراً ليظهر الشعار واللون المعتمد
       await local.onPulled();
       final removedNote = result.removed > 0
@@ -1665,17 +1698,17 @@ class SyncService {
         return SyncResult(
           success: false,
           message:
-              'سحب ناقص: تم سحب ${result.pulled} سجلاً$removedNote، '
+              'سحب ناقص: تم سحب $pulled سجلاً$removedNote، '
               'وتعذّر جلب ($names). ${result.failedTables.values.first}',
-          pulled: result.pulled,
+          pulled: pulled,
           removed: result.removed,
         );
       }
 
       return SyncResult(
         success: true,
-        message: 'تم سحب ${result.pulled} سجلاً$removedNote',
-        pulled: result.pulled,
+        message: 'تم سحب $pulled سجلاً$removedNote',
+        pulled: pulled,
         removed: result.removed,
       );
     } catch (err) {
@@ -1696,7 +1729,7 @@ class SyncService {
         getPendingCount() > 0) {
       return pushResult;
     }
-    final pullResult = await pull();
+    final pullResult = await pull(forceHeal: true);
     return SyncResult(
       success: pushResult.success && pullResult.success,
       message: '${pushResult.message} · ${pullResult.message}',
@@ -2143,6 +2176,8 @@ class SyncService {
       },
     );
 
+    // جهاز جديد جلب كل جدول كاملاً: هذا السحب نفسه فحص نقص كامل، فلا يُعاد بعده
+    final everyTableFull = fetched.every((f) => f.since == null);
     final totalRows = fetched.fold<int>(0, (sum, f) => sum + (f.rows?.length ?? 0));
     final rowDenom = totalRows > 0 ? totalRows : tables.length;
     var rowsApplied = 0;
@@ -2338,7 +2373,7 @@ class SyncService {
     ];
     if (short.isNotEmpty) {
       for (final cloud in short) {
-        failedTables.remove(cloud);
+        final why = failedTables.remove(cloud);
         final again = await _fetchTableChanges(cloud, tenantId);
         if (again.error != null || again.rows == null) {
           failedTables[cloud] =
@@ -2388,6 +2423,8 @@ class SyncService {
             totalPulled += toWrite.length;
             local.rememberServerStamps(cloud, stamps);
           }
+          // كم جهازاً فاته ماذا: يصل قائمة أعطال المطور كفحص النقص في الويب
+          ErrorReport.instance.reportSyncFailure('SyncHealed', cloud, '${why ?? 'نقص'}، فجُلب الجدول كاملاً');
           await _setCursor(tenantId, cloud, again.maxStamp);
         } catch (err) {
           failedTables[cloud] = describeSupabaseError(err, cloud);
@@ -2404,6 +2441,7 @@ class SyncService {
     lastRemoteCheck = DateTime.now();
     if (failedTables.isEmpty) {
       await _setLastPullAt(tenantId, DateTime.now().toUtc().toIso8601String());
+      if (everyTableFull) await _markHealFull(tenantId, DateTime.now().millisecondsSinceEpoch);
     }
     report(
       percent: 100,
@@ -2719,6 +2757,196 @@ class SyncService {
       onRows?.call(page.length);
     }
     return all;
+  }
+
+  /// مفاتيح فحص النقص — `healKey`: `next` موعد الفحص التالي، `full` آخر مقارنة كاملة اكتملت،
+  /// `left` جداول بقيت من مقارنة كاملة لم تكتمل.
+  String healKey(String tenantId, String what) => 'sync_heal_${what}_$tenantId';
+
+  Future<void> _markHealFull(String tenantId, int now) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(healKey(tenantId, 'full'), now);
+    await prefs.setInt(healKey(tenantId, 'next'), now + healCheckMs);
+    await prefs.remove(healKey(tenantId, 'left'));
+  }
+
+  /// فحص النقص إن حان موعده (أو [force] للسحب اليدوي) — `healIfDue`. يعيد عدد ما جُلب.
+  ///
+  /// العدّ يجري بعد كل سحب، فما يبقى هنا المقارنة الكاملة: أول مرة على الجهاز ثم أسبوعياً.
+  /// المقارنة التي تعذّر فيها جدول (مهلة على شبكة ضعيفة) تُكمَل بعد نصف ساعة بما بقي منها
+  /// وحده، لا بالجداول كلها من جديد: حضور مدرسة كبيرة عشرات آلاف المعرّفات.
+  Future<int> healIfDue(String tenantId, {bool force = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    int? read(String what) {
+      final n = prefs.getInt(healKey(tenantId, what));
+      return n != null && n > 0 ? n : null;
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final mode = healMode(now, read('next'), read('full'), force: force);
+    if (mode != 'full') return 0;
+    final left = prefs.getStringList(healKey(tenantId, 'left'));
+    final r = await _healStale(tenantId, left == null || left.isEmpty ? null : left.toSet());
+    if (r.failed.isEmpty) {
+      await _markHealFull(tenantId, now);
+    } else {
+      await prefs.setInt(healKey(tenantId, 'next'), now + healRetryMs);
+      await prefs.setStringList(healKey(tenantId, 'left'), r.failed);
+    }
+    return r.healed;
+  }
+
+  String? _healError;
+
+  /// معرّفات الجدول كله وأختامها في السحابة، صفحاتٍ بعد آخر معرّف (لا بإزاحة: إضافة أو حذف
+  /// أثناء الجلب لا يُسقط سجلاً بين صفحتين). `null` عند أي فشل.
+  Future<List<Map<String, dynamic>>?> _cloudIdStamps(String cloud, String tenantId) async {
+    final all = <Map<String, dynamic>>[];
+    String? after;
+    for (;;) {
+      await SupabaseAuth.ensureFresh();
+      final uri = Uri.parse('$supabaseUrl/rest/v1/$cloud').replace(queryParameters: {
+        'select': 'id,server_updated_at',
+        'tenant_id': 'eq.$tenantId',
+        if (after != null) 'id': 'gt.$after',
+        'order': 'id.asc',
+        'limit': '$pullPageSize',
+      });
+      try {
+        final res = await SupabaseAuth.withRetryOnExpiry(
+          () => cloudRequest('GET', uri, headers: _headers),
+          expired: (r) => SupabaseAuth.isExpiredResponse(r.statusCode, r.body),
+        );
+        if (res.statusCode >= 400) {
+          _healError = 'HTTP ${res.statusCode} ${res.body}';
+          return null;
+        }
+        final page = await decodeRowsOffThread(res.body);
+        all.addAll(page);
+        if (page.length < pullPageSize) return all;
+        after = '${page.last['id']}';
+      } catch (err) {
+        _healError = '$err';
+        return null;
+      }
+    }
+  }
+
+  /// سجلات من السحابة إلى الجهاز بقواعد السحب — `writePulled`: لا فوق سجل له تعديل معلّق،
+  /// ولا فوق نسخة محلية معلّقة أحدث. يعيد معرّفات ما كُتب.
+  Future<List<String>> _writeHealed(String cloud, List<Map<String, dynamic>> rows, Set<String> pendingIds) async {
+    final toWrite = <Map<String, dynamic>>[];
+    final stamps = <String, String>{};
+    for (final record in rows) {
+      final id = '${record['id']}';
+      if (pendingIds.contains(id)) continue;
+      final loc = local.recordOf(cloud, id);
+      if (loc != null &&
+          loc['sync_status'] == 'pending' &&
+          toTimestamp(loc['updated_at']) > toTimestamp(record['updated_at']) + stampToleranceMs) {
+        continue;
+      }
+      final rest = Map<String, dynamic>.from(record)..remove('tenant_id');
+      final stamp = '${rest.remove('server_updated_at') ?? ''}';
+      if (stamp.isNotEmpty) stamps[id] = stamp;
+      if (cloud == 'enrollments' &&
+          (rest['enrolled_at'] == null || '${rest['enrolled_at']}'.isEmpty) &&
+          rest['enrollment_date'] != null) {
+        rest['enrolled_at'] = rest['enrollment_date'];
+      }
+      rest['sync_status'] = 'synced';
+      toWrite.add(rest);
+    }
+    if (toWrite.isEmpty) return const [];
+    if (!local.hydrateOnPull(cloud)) {
+      await local.persistPullOnly(cloud, toWrite);
+    } else {
+      await local.prepareApply(cloud);
+      local.putRows(cloud, toWrite);
+    }
+    local.rememberServerStamps(cloud, stamps);
+    return [for (final r in toWrite) '${r['id']}'];
+  }
+
+  /// سجلات في السحابة غابت عن الجهاز، أو بقيت عليه بنسخة أقدم، ومؤشر السحب تجاوزها: السحب
+  /// التدريجي لا يعود إليها أبداً، ولا تظهر إلا على جهاز جديد — `healMissing('full')`. كان حضور
+  /// شعبة شهراً كاملاً في السحابة وغائباً عن ديسكتوب المدرسة (المستر، 11/2026).
+  ///
+  /// تُقارن معرّفات كل جدول وأختامه بما على الجهاز، والمختلف وحده يُجلب بقواعد السحب نفسها،
+  /// فلا يُمسّ تعديل لم يُرفع. [only]: الجداول الباقية من مقارنة لم تكتمل.
+  Future<({int healed, List<String> failed})> _healStale(String tenantId, Set<String>? only) async {
+    await local.ensureStampsLoaded();
+    var healed = 0;
+    final failed = <String>[];
+    // المرفقات تُجلب عند فتح سجلها، فغيابها عن الجهاز مقصود
+    final tables = [
+      for (final t in syncedTables)
+        if (t != 'student_attachments' &&
+            t != 'finance_attachments' &&
+            !missingTables.contains(t) &&
+            (only == null || only.contains(t)))
+          t,
+    ];
+    local.beginPullApply();
+    try {
+      for (var i = 0; i < tables.length; i++) {
+        final cloud = tables[i];
+        try {
+          _healError = null;
+          final remote = await _cloudIdStamps(cloud, tenantId);
+          if (remote == null) {
+            // انقطاع: الباقي كله يُعاد بعد نصف ساعة، بدل طلب كل جدول على شبكة غائبة
+            if (isTransientSyncError(_healError ?? '')) {
+              failed.addAll(tables.sublist(i));
+              break;
+            }
+            failed.add(cloud);
+            continue;
+          }
+          final pendingIds = {
+            for (final p in local.pendingSyncs)
+              if (p.tableName == cloud) p.recordId,
+          };
+          final ids = pickHealIds(remote, local.serverStampsOf(cloud), pendingIds);
+          if (ids.isEmpty) continue;
+          // الغائب عن الجهاز غير الموجود عليه بنسخة أقدم (أو بلا ختم من إصدار قديم): الأول هو الضياع
+          final absent = {
+            for (final id in ids)
+              if (!local.serverStampsOf(cloud).containsKey(id) && local.recordOf(cloud, id) == null) id,
+          };
+
+          List<Map<String, dynamic>>? rows;
+          if (ids.length > healFetchAll) {
+            final wanted = ids.toSet();
+            final pages = await _fetchPages(cloud, tenantId, null);
+            rows = pages.complete ? [for (final r in pages.rows) if (wanted.contains('${r['id']}')) r] : null;
+          } else {
+            rows = await _fetchByIds(cloud, tenantId, ids);
+          }
+          if (rows == null) {
+            failed.add(cloud);
+            continue;
+          }
+          final written = await _writeHealed(cloud, rows, pendingIds);
+          if (written.isEmpty) continue;
+          healed += written.length;
+          final missing = written.where(absent.contains).length;
+          // كم جهازاً فاته ماذا: يصل قائمة أعطال المطور بجدوله وعدده
+          ErrorReport.instance.reportSyncFailure(
+            'SyncHealed',
+            cloud,
+            'جُلب $missing سجلاً غاب عن الجهاز و${written.length - missing} كان عليه بنسخة أقدم',
+          );
+        } catch (_) {
+          failed.add(cloud);
+        }
+        await UiBudget.yieldIfNeeded();
+      }
+      if (healed > 0) await local.recalculateAllBalancesYielding();
+    } finally {
+      await local.endPullApply();
+    }
+    return (healed: healed, failed: failed);
   }
 
   /// مؤشر الجدول: ختم السيرفر لآخر ما وصلنا منه.
