@@ -62,7 +62,7 @@ void main() {
       expect(roleLabel('admin'), 'مدير');
       expect(roleLabel('accountant'), 'محاسب');
       expect(roleLabel('receptionist'), 'سكرتير');
-      expect(roleList, hasLength(3));
+      expect(roleList, hasLength(4));
     });
   });
 
@@ -210,6 +210,25 @@ void main() {
       await s.setDeviceIdentity(clerk, '');
       expect(s.mySections, isEmpty);
       expect(s.canOpenSection('students'), isFalse);
+    });
+  });
+
+  group('دور «مرشد»', () {
+    test('الطلاب والصفوف والحضور والعلامات رصداً، بلا مالية ولا تعديل العلامات ولا إعدادات', () {
+      expect(normalizeRole('counselor'), 'counselor');
+      expect(roleLabel('counselor'), 'مرشد');
+      expect(roleList, hasLength(4));
+      for (final s in ['students', 'classes', 'attendance', 'evaluations']) {
+        expect(roleCanAccess('counselor', s), isTrue, reason: s);
+      }
+      for (final s in ['finance', 'finance.collect', 'finance.expenses', 'evaluations.edit', 'moodle', 'settings', 'settings.users', 'settings.backup', 'attendance.staff']) {
+        expect(roleCanAccess('counselor', s), isFalse, reason: s);
+      }
+    });
+
+    test('حساب مرشد بلا قائمة خاصة يأخذ قالبه، ولا يرث المالية', () {
+      expect(effectiveSections(null, 'counselor'), ['students', 'classes', 'attendance', 'evaluations']);
+      expect(effectiveSections(const ['students', 'evaluations'], 'counselor'), ['students', 'evaluations']);
     });
   });
 

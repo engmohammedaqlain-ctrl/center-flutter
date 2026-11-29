@@ -117,14 +117,23 @@ final roles = <String, RoleDefinition>{
     'التحصيل والطلاب والصفوف والحضور. الخصم والإلغاء والرد بموافقة المدير.',
     ['students', 'classes', 'attendance', 'finance', 'finance.collect'],
   ),
+  // رابع للإدارة: اطلاع ورصد بلا تعديل العلامات، بلا مالية ولا إعدادات. القالب نفسه في
+  // `role_sections` بالسحابة (20261203_counselor_role.sql)
+  'counselor': const RoleDefinition(
+    'counselor',
+    'مرشد',
+    'الطلاب والصفوف والحضور والعلامات، بلا مالية.',
+    ['students', 'classes', 'attendance', 'evaluations'],
+  ),
 };
 
-final roleList = [roles['admin']!, roles['accountant']!, roles['receptionist']!];
+final roleList = [roles['admin']!, roles['accountant']!, roles['receptionist']!, roles['counselor']!];
 
 String normalizeRole(String? role) {
   final r = (role ?? '').trim().toLowerCase();
   if (r == 'admin' || r.contains('مدير')) return 'admin';
   if (r == 'accountant' || r.contains('محاسب')) return 'accountant';
+  if (r == 'counselor' || r.contains('مرشد')) return 'counselor';
   return 'receptionist';
 }
 
