@@ -431,6 +431,7 @@ const tableAllowedColumns = <String, List<String>>{
     'paid_by_name',
     'payment_method',
     'notes',
+    'paid_to',
     'is_cancelled',
     'cancelled_reason',
     'tenant_id',

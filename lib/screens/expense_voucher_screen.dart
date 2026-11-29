@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../data/doc_export.dart';
+import '../data/payroll_calc.dart';
 import '../data/printing.dart';
 import '../data/staff.dart';
 import '../data/store.dart';
@@ -219,7 +220,14 @@ class _VoucherSheetState extends State<_VoucherSheet> {
     try {
       await runBusyOp(context, () async {
         // سطر الراتب في السحابة أولاً: بلا نت يبقى السند قائماً بدل شهر يبقى مغلقاً
-        if (voucher.isPayout) await PayrollEntries.clearPayout(voucher.id);
+        if (voucher.isPayout) {
+          final payout = store.teacherPayouts.where((p) => p.id == voucher.id).firstOrNull;
+          await PayrollEntries.clearPayout(
+            voucher.id,
+            teacherId: payout?.teacherId ?? '',
+            reopen: payout == null ? null : reopenAfterCancel(payout, store.teacherPayouts),
+          );
+        }
         store.cancelSpend(isPayout: voucher.isPayout, id: voucher.id, reason: why);
       }, message: 'جارٍ الإلغاء...');
       if (!mounted) return;

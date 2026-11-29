@@ -3018,6 +3018,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     String periodEnd = '',
     String method = 'cash',
     String notes = '',
+    String paidTo = '',
   }) {
     requireSection('finance.expenses');
     if (teacherId.trim().isEmpty) throw StoreException('اختر المعلم المستفيد');
@@ -3040,6 +3041,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       paidByName: receiptReceiver,
       method: method,
       notes: notes.trim(),
+      paidTo: paidTo.trim(),
       syncStatus: 'pending',
       createdAt: now,
       updatedAt: now,

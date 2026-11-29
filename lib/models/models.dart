@@ -2240,6 +2240,7 @@ class TeacherPayout {
     this.paidByName = '',
     this.method = 'cash',
     this.notes = '',
+    this.paidTo = '',
     this.cancelled = false,
     this.cancelReason = '',
     this.syncStatus = 'synced',
@@ -2266,6 +2267,10 @@ class TeacherPayout {
   String method;
   String notes;
 
+  /// حساب الموظف الذي استلم عليه (بنك، محفظة، نقداً) — `paid_to`. الراتب يُصرف على دفعات
+  /// من حسابات مختلفة.
+  String paidTo;
+
   /// سند أُلغي بسببه — كالمصروف.
   bool cancelled;
   String cancelReason;
@@ -2287,6 +2292,7 @@ class TeacherPayout {
     'paid_by_name': paidByName.isEmpty ? null : paidByName,
     'payment_method': method,
     'notes': notes.isEmpty ? null : notes,
+    'paid_to': paidTo.isEmpty ? null : paidTo,
     'is_cancelled': cancelled,
     'cancelled_reason': cancelReason.isEmpty ? null : cancelReason,
     'created_at': createdAt,
@@ -2308,6 +2314,7 @@ class TeacherPayout {
     paidByName: '${m['paid_by_name'] ?? ''}',
     method: '${m['payment_method'] ?? 'cash'}',
     notes: '${m['notes'] ?? ''}',
+    paidTo: '${m['paid_to'] ?? ''}'.trim(),
     cancelled: m['is_cancelled'] == true,
     cancelReason: '${m['cancelled_reason'] ?? ''}',
     syncStatus: '${m['sync_status'] ?? 'synced'}',
