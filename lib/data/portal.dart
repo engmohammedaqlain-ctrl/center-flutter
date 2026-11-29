@@ -55,6 +55,9 @@ Map<String, dynamic> _withFullName(Map<String, dynamic> row) {
 /// أسماء طلاب البوابة بلا PII — للرصد والحضور.
 const _portalStudentCols = 'id,first_name,last_name,full_name,section,grade_level,status';
 
+/// معرّفات طلب الأسماء الواحد: رابط PostgREST له حد طول (~16 ألف حرف).
+const portalIdChunk = 100;
+
 String _inList(Iterable<String> values) => 'in.(${values.map((v) => '"$v"').join(',')})';
 
 /// صفوف لا بدّ أن تصل. `null` من [supabaseSelect] يعني أن السحابة لم تُجب،
@@ -1636,16 +1639,24 @@ class PortalService {
     Map<String, String> tenant,
   ) async {
     if (enrolledIds.isEmpty) return const [];
-    final idFilter = {'id': _inList(enrolledIds)};
+    // المعرّفات دفعاتٍ لا قائمة واحدة في الرابط: معلم بـ 759 طالباً طلبها برابط 28 ألف حرف فرفضته
+    // السحابة، فظهرت صفوفه بلا أسماء (المستر، 11/2026) — كالويب. أي دفعة فاشلة تُفشل الطلب كله
+    final ids = enrolledIds.toList()..sort();
+    final chunks = [
+      for (var i = 0; i < ids.length; i += portalIdChunk) ids.sublist(i, i + portalIdChunk > ids.length ? ids.length : i + portalIdChunk),
+    ];
+    Future<List<Map<String, dynamic>>?> fetch(String table, Map<String, String> base) async {
+      final pages = await Future.wait([
+        for (final c in chunks) supabaseSelect(table, filters: {...base, 'id': _inList(c)}, columns: _portalStudentCols),
+      ]);
+      if (pages.any((p) => p == null)) return null;
+      return [for (final p in pages) ...p!];
+    }
 
-    final viaView = await supabaseSelect(
-      'portal_students',
-      filters: {...tenant, ...idFilter},
-      columns: _portalStudentCols,
-    );
+    final viaView = await fetch('portal_students', tenant);
     if (viaView != null && viaView.isNotEmpty) return [for (final r in viaView) _withFullName(r)];
 
-    final rows = await supabaseSelect('students', filters: idFilter, columns: _portalStudentCols);
+    final rows = await fetch('students', const {});
     if (rows != null) return [for (final r in rows) _withFullName(r)];
     return viaView == null ? null : const [];
   }
