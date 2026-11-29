@@ -81,6 +81,11 @@ class _ReportCardsSheetState extends State<_ReportCardsSheet> {
   /// الترتيب على الشهادة لا يُطبع إلا إن اختير.
   bool withRank = false;
 
+  /// مكوّن واحد بدل الفصل كاملاً (شهادة الشهري أو النصفي)؛ فارغ = الفصل.
+  late final parts = reportCardParts(widget.cards);
+  String partId = '';
+  ReportCardPart? get part => parts.where((p) => reportPartKey(p) == partId).firstOrNull;
+
   bool get isClass => widget.cards.length > 1;
 
   /// رقم ورمز تحقق لكل شهادة، مرة واحدة: إعادة التنزيل لا تصدر أرقاماً جديدة.
@@ -103,13 +108,16 @@ class _ReportCardsSheetState extends State<_ReportCardsSheet> {
           summary: widget.summary,
           withRank: isClass && withRank,
           verify: _verify,
+          part: part,
         );
         if (!mounted) return;
         if (bytes == null) {
           showAppSnack(context, 'تعذّر تجهيز الملف', error: true);
           return;
         }
-        final name = '${widget.title}${terms == ReportCardTerms.term1 ? ' الفصل الأول' : ''}';
+        final p = part;
+        final suffix = p != null ? ' ${p.name} ${reportPartTermLabel(p)}' : (terms == ReportCardTerms.term1 ? ' الفصل الأول' : '');
+        final name = '${widget.title}$suffix';
         DocExport.showActions(context, bytes, PdfKit.fileName(name));
       }, message: 'جارٍ التجهيز...');
 
@@ -125,15 +133,32 @@ class _ReportCardsSheetState extends State<_ReportCardsSheet> {
           children: [
             Text(heading, style: AppText.title),
             const SizedBox(height: 12),
-            SegmentedButton<ReportCardTerms>(
-              segments: const [
-                ButtonSegment(value: ReportCardTerms.term1, label: Text('الفصل الأول')),
-                ButtonSegment(value: ReportCardTerms.both, label: Text('الفصلان')),
-              ],
-              selected: {terms},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => setState(() => terms = v.first),
-            ),
+            // شهادة لمكوّن واحد، علامته من وزنه
+            if (parts.isNotEmpty) ...[
+              AppDropdown<String>(
+                value: part == null ? '' : partId,
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('كل المكوّنات')),
+                  for (final p in parts)
+                    DropdownMenuItem(
+                      value: reportPartKey(p),
+                      child: Text(parts.any((o) => o.term2 != p.term2) ? '${p.name} · ${reportPartTermLabel(p)}' : p.name),
+                    ),
+                ],
+                onChanged: (v) => setState(() => partId = v ?? ''),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (part == null)
+              SegmentedButton<ReportCardTerms>(
+                segments: const [
+                  ButtonSegment(value: ReportCardTerms.term1, label: Text('الفصل الأول')),
+                  ButtonSegment(value: ReportCardTerms.both, label: Text('الفصلان')),
+                ],
+                selected: {terms},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => terms = v.first),
+              ),
             if (isClass && !widget.summary)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -176,6 +201,7 @@ Future<Uint8List?> buildReportCardsPdf(
   bool summary = false,
   bool withRank = false,
   Map<String, IssuedDoc> verify = const {},
+  ReportCardPart? part,
 }) async {
   try {
     final doc = pw.Document(theme: await PdfKit.theme());
@@ -183,14 +209,14 @@ Future<Uint8List?> buildReportCardsPdf(
     final stamp = PdfKit.decodeImage(store.institutionStamp);
     final yearLabel = store.viewedAcademicYear?.label ?? '';
     final pass = store.gradingForViewedYear.passPercent;
-    final ranks = cards.length > 1 || summary ? reportClassRanks(cards, terms) : const <String, int>{};
+    final ranks = cards.length > 1 || summary ? reportClassRanks(cards, terms, part: part) : const <String, int>{};
     final term1End = store.viewedAcademicYear?.term1End ?? '';
     const margin = pw.EdgeInsets.symmetric(vertical: 12 * PdfPageFormat.mm, horizontal: 14 * PdfPageFormat.mm);
 
     if (summary) {
       final first = cards.first;
       final sections = {for (final c in cards) c.section};
-      final passed = cards.where((c) => (reportCardAverage(c, terms) ?? -1) >= pass).length;
+      final passed = cards.where((c) => (reportCardAverage(c, terms, part: part) ?? -1) >= pass).length;
       doc.addPage(pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: margin,
@@ -202,7 +228,9 @@ Future<Uint8List?> buildReportCardsPdf(
             logo,
             'كشف نتائج الصف',
             [first.gradeLevel, sections.length == 1 ? first.section : ''].where((x) => x.isNotEmpty).join(' - ') +
-                (terms == ReportCardTerms.term1 ? ' · الفصل الأول' : ''),
+                (part != null
+                    ? ' · ${part.name} · ${reportPartTermLabel(part)}'
+                    : (terms == ReportCardTerms.term1 ? ' · الفصل الأول' : '')),
           ),
           pw.SizedBox(height: 10),
           pw.Text('عدد الطلاب ${cards.length} · ناجح $passed · راسب ${cards.length - passed}'),
@@ -213,7 +241,7 @@ Future<Uint8List?> buildReportCardsPdf(
             rows: [
               for (var i = 0; i < cards.length; i++)
                 () {
-                  final a = reportCardAverage(cards[i], terms);
+                  final a = reportCardAverage(cards[i], terms, part: part);
                   return [
                     '${i + 1}',
                     cards[i].studentName,
@@ -238,7 +266,8 @@ Future<Uint8List?> buildReportCardsPdf(
         textDirection: pw.TextDirection.rtl,
         build: (_) => _cardPage(
           card,
-          both: both,
+          // شهادة مكوّن واحد لا فصلين
+          both: both && part == null,
           institution: store.institutionName,
           yearLabel: yearLabel,
           logo: logo,
@@ -251,6 +280,7 @@ Future<Uint8List?> buildReportCardsPdf(
           rank: rank == null ? null : (place: rank, of: cards.length),
           term1End: term1End,
           verify: verify[card.id],
+          part: part,
         ),
       ));
     }
@@ -303,13 +333,15 @@ pw.Widget _cardPage(
   required ({int place, int of})? rank,
   required String term1End,
   IssuedDoc? verify,
+  ReportCardPart? part,
 }) {
   final cells = [for (final r in card.rows) (row: r, t1: reportTermCell(r.term1), t2: reportTermCell(r.term2))];
-  final anyPartial = cells.any((c) => c.t1.partial || (both && c.t2.partial));
+  final anyPartial = part == null && cells.any((c) => c.t1.partial || (both && c.t2.partial));
   final avg = reportAverages(card);
   final finalAvg = both ? avg.year : avg.t1;
-  // شهادة الفصل الأول تعدّ غيابه وحده
-  final misses = card.misses?.where((m) => both || term1End.isEmpty || m.date.compareTo(term1End) <= 0).toList();
+  // شهادة الفصل الأول (أو أحد مكوّناته) تعدّ غيابه وحده
+  final firstTermOnly = part != null ? !part.term2 : !both;
+  final misses = card.misses?.where((m) => !firstTermOnly || term1End.isEmpty || m.date.compareTo(term1End) <= 0).toList();
   final absent = misses?.where((m) => m.status == 'absent').length ?? 0;
   final excused = misses?.where((m) => m.status == 'excused').length ?? 0;
   String pct(int? v) => v == null ? '—' : '$v%';
@@ -317,7 +349,13 @@ pw.Widget _cardPage(
   return pw.Column(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     children: [
-      _header(institution, yearLabel, logo, 'الشهادة المدرسية', both ? '' : 'الفصل الأول'),
+      _header(
+        institution,
+        yearLabel,
+        logo,
+        'الشهادة المدرسية',
+        part != null ? '${part.name} · ${reportPartTermLabel(part)}' : (both ? '' : 'الفصل الأول'),
+      ),
       pw.SizedBox(height: 12),
       pw.Wrap(spacing: 24, runSpacing: 4, children: [
         pw.Text('الطالب: ${card.studentName}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
@@ -326,6 +364,9 @@ pw.Widget _cardPage(
         if (rank != null) pw.Text('الترتيب: ${rank.place} من ${rank.of}'),
       ]),
       pw.SizedBox(height: 12),
+      if (part != null)
+        _partTable(card, part, pass)
+      else
       PdfKit.table(
         headers: ['المادة', 'العلامة', 'الفصل الأول', if (both) 'الفصل الثاني', if (both) 'السنة', 'النتيجة'],
         flex: [5, 2, 2, if (both) 2, if (both) 3, 2],
@@ -369,6 +410,24 @@ pw.Widget _cardPage(
         pw.SizedBox(height: 12),
         verifyBlock(serial: verify.serial, url: verify.url, label: 'رقم الشهادة'),
       ],
+    ],
+  );
+}
+
+/// جدول شهادة مكوّن واحد: المواد التي فيها هذا المكوّن، والعلامة من وزنه، والمعدل بالمكوّن نفسه.
+pw.Widget _partTable(ReportCardStudent card, ReportCardPart part, double pass) {
+  final rows = [
+    for (final r in card.rows)
+      if (reportPartCell(r, part) case final cell when cell.max != null) (row: r, cell: cell),
+  ];
+  final average = reportCardAverage(card, ReportCardTerms.term1, part: part);
+  return PdfKit.table(
+    headers: ['المادة', 'العلامة', part.name, 'النتيجة'],
+    flex: const [5, 2, 2, 2],
+    rows: [
+      for (final r in rows)
+        [r.row.subjectName, reportPartMax(r.cell.max!), r.cell.text, _result(reportResultText(r.cell.pct, pass))],
+      ['المعدل', '', average == null ? '—' : '$average%', _result(reportResultText(average, pass))],
     ],
   );
 }
