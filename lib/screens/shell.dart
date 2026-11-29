@@ -6,13 +6,10 @@ import 'package:flutter/services.dart';
 import '../data/app_update.dart';
 import '../data/perf_log.dart';
 import '../data/push.dart';
-import '../data/school_brand.dart';
-import '../data/school_link.dart';
 import '../data/store.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_count.dart';
-import '../widgets/home_shortcut.dart';
 import '../widgets/widgets.dart';
 import 'app_update_sheet.dart';
 import 'staff_attendance_screen.dart';
@@ -292,8 +289,7 @@ class _AppShellState extends State<AppShell> {
             (store.isFeatureOn('moodle') && store.can('moodle')) ||
             (store.isFeatureOn('timetable') && store.can('timetable')) ||
             store.isMasterAdmin ||
-            AppUpdater.instance.supported ||
-            HomeShortcut.available;
+            AppUpdater.instance.supported;
         final sections = _sections(store);
         var index = sections.indexWhere((s) => s.id == current);
         if (index < 0) index = 0;
@@ -424,7 +420,6 @@ class _SideMenu extends StatelessWidget {
     final role = me?.name.trim().isNotEmpty == true ? me!.name : store.roleName;
     final top = MediaQuery.paddingOf(context).top;
     // اختصار المدرسة على الشاشة الرئيسية: لحساب مدرسة باسمها، لا للمطور
-    final shortcut = HomeShortcut.available && !store.isMasterAdmin && store.institutionName.trim().isNotEmpty;
 
     Widget sectionLabel(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
@@ -650,7 +645,7 @@ class _SideMenu extends StatelessWidget {
                     onTap: onOpenDeveloper,
                   ),
                 ],
-                if (AppUpdater.instance.supported || shortcut) sectionLabel('التطبيق'),
+                if (AppUpdater.instance.supported) sectionLabel('التطبيق'),
                 if (AppUpdater.instance.supported) ...[
                   ListenableBuilder(
                     listenable: AppUpdater.instance,
@@ -672,21 +667,6 @@ class _SideMenu extends StatelessWidget {
                     },
                   ),
                 ],
-                if (shortcut)
-                  item(
-                    icon: Icons.add_to_home_screen_rounded,
-                    label: 'أضف للشاشة الرئيسية',
-                    onTap: () {
-                      final messenger = ScaffoldMessenger.maybeOf(context);
-                      onClose();
-                      unawaited(addSchoolShortcut(
-                        messenger,
-                        code: store.currentTenant?.code ?? SchoolBrand.instance.code ?? '',
-                        name: store.institutionName.trim(),
-                        logo: store.institutionLogo,
-                      ));
-                    },
-                  ),
               ],
             ),
           ),
