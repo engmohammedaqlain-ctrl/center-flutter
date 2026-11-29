@@ -912,6 +912,15 @@ int toTimestamp(dynamic value) {
 bool editedElsewhere(String? cloudStamp, String? localStamp) =>
     (cloudStamp ?? '').isNotEmpty && (localStamp ?? '').isNotEmpty && toTimestamp(cloudStamp) > toTimestamp(localStamp);
 
+/// حمولة رفع جزئية لسجل هوية المنشأة — `identityPatch`: ما غيّره هذا الجهاز من أجزائه وحده
+/// مع المعرّف والختم.
+Map<String, dynamic> institutionPatch(Map<String, dynamic> row, Set<String> changed) => {
+      'id': row['id'],
+      for (final key in changed)
+        if (row.containsKey(key)) key: row[key],
+      'updated_at': row['updated_at'],
+    };
+
 /// الحقول التي عدّلناها وحدها، جاهزة للرفع: بلا مفاتيح ولا قيم افتراضية أضافها
 /// التنظيف — `changedFieldsPatch`.
 Map<String, dynamic> changedFieldsPatch(String tableName, Map<String, dynamic>? payload, String tenantId) {
@@ -1775,7 +1784,12 @@ class SyncService {
           if (recordId.isEmpty) continue;
           // عدّل جهاز آخر السجل بعد آخر نسخة وصلتنا: رفعه كاملاً يعيد حقوله القديمة
           // فيمحو تعديل ذلك الجهاز. يُرفع ما عدّلناه وحده، ويُسحب الناتج المدمج
-          if (action.action == 'UPDATE' && editedElsewhere(cloudStamps[recordId], local.serverStamp(tableName, recordId))) {
+          //
+          // سجل هوية المنشأة واحد يجمع الاسم والشعار والألوان والإعدادات، تعدّل أجزاءه أجهزة
+          // مختلفة والمطور: يُرفع منه ما عدّلناه دائماً لا السجل كاملاً، فلا يعيد جهاز لم
+          // يسحب بعدُ اسماً غيّره المطور الاسمَ القديم فوقه (مدرسة المستر 11/2026)
+          if (action.action == 'UPDATE' &&
+              (tableName == 'institution_settings' || editedElsewhere(cloudStamps[recordId], local.serverStamp(tableName, recordId)))) {
             if (await _pushChangedFields(tableName, tenantId, action)) {
               pushed++;
             } else {

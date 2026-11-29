@@ -3275,7 +3275,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     };
     final merged = AppSettings.fromMap(mergedMap);
     await db.setSetting(institutionSettingsKey, jsonEncode(merged.toMap()));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'settings'});
     notifyListeners();
     unawaited(_mergeCloudSettingsInBackground());
   }
@@ -3288,7 +3288,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     final merged = <String, dynamic>{...cloud, ...local};
     if (jsonEncode(merged) == jsonEncode(local)) return;
     await db.setSetting(institutionSettingsKey, jsonEncode(AppSettings.fromMap(merged).toMap()));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'settings'});
     notifyListeners();
   }
 
@@ -3322,7 +3322,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   /// كتابة إعداد منشأة داخل الكائن المتزامن — المقابل لـ `syncInstitutionSetting`.
   Future<void> _syncInstitutionSetting(String key, Object? value) async {
     await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, key: value}));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'colors'});
   }
 
   /// عنوان قسط رسم الحجز — معرّف في `balance.dart` مع ترتيب السداد الذي يقدّمه.
@@ -3723,7 +3723,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     await db.setSetting(customPaymentMethodsKey, encoded);
     // ومعها نسخة في ألوان المنشأة كي تصل بقية الأجهزة، كما تفعل النسخة المكتبية
     await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, customPaymentMethodsColorKey: jsonDecode(encoded)}));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'colors'});
     notifyListeners();
   }
 
@@ -4167,13 +4167,25 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, ...colors.toMap()}));
     }
     applyBrandColors();
-    _persistInstitutionRow(clearLogo: clearLogo);
+    _persistInstitutionRow(
+      clearLogo: clearLogo,
+      changed: {
+        if (name != null) 'institution_name',
+        if (logo != null) 'logo',
+        if (colors != null) 'colors',
+      },
+    );
     notifyListeners();
   }
 
   /// حفظ هوية المنشأة في جدول `institution_settings` لتصل كل الأجهزة.
   /// حفظها محلياً وحده كان يعني أن الشعار لا يظهر على جهاز الاستقبال أبداً.
-  void _persistInstitutionRow({bool clearLogo = false}) {
+  ///
+  /// `changed`: أجزاء السجل التي غيّرها هذا الجهاز (`institution_name`، `logo`، `colors`،
+  /// `settings`)، وهي وحدها تُرفع — `identityPatch`. السجل واحد يجمع الاسم والشعار والألوان
+  /// والإعدادات: رفعه كاملاً عند تعديل إعداد واحد كان يعيد اسماً غيّره المطور ولم يُسحب بعد
+  /// على هذا الجهاز (مدرسة المستر 11/2026).
+  void _persistInstitutionRow({bool clearLogo = false, required Set<String> changed}) {
     final tid = tenantId;
     if (tid == null) return;
     final stored = _storedColorsMap;
@@ -4236,7 +4248,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     };
     if (i >= 0) {
       bucket[i] = row;
-      _queue('institution_settings', tid, 'UPDATE', row);
+      if (changed.isEmpty) return;
+      _queue('institution_settings', tid, 'UPDATE', institutionPatch(row, changed));
     } else {
       bucket.add(row);
       _queue('institution_settings', tid, 'INSERT', row);
