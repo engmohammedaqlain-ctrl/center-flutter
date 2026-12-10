@@ -149,7 +149,7 @@ class LabActivity : Activity() {
         view.destroy()
     }
 
-    // ── الرجوع: من التجربة إلى قائمة المختبر، ومنها إلى التطبيق ──────────────────
+    // ── الرجوع: يغلق نافذة مفتوحة، ثم من التجربة إلى القائمة، ومنها إلى التطبيق ────
 
     private fun registerBack() {
         // أندرويد 16 لا يستدعي onBackPressed
@@ -161,10 +161,21 @@ class LabActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 
+    /** المختبر يغلق ما فُتح فيه أو يعود لقائمته (`labBack` في src/noon.js)؛ فإن لم يبقَ شيء خرجنا. */
     private fun goBack() {
-        val view = web
-        val inside = view?.url?.let { Uri.parse(it).fragment.orEmpty() }.orEmpty().trim('/').isNotEmpty()
-        if (view != null && inside) view.evaluateJavascript("location.hash=''", null) else finish()
+        val view = web ?: return finish()
+        var answered = false
+        view.evaluateJavascript("window.labBack ? labBack() : false") { handled ->
+            if (!answered && handled != "true") finish()
+            answered = true
+        }
+        // صفحة علقت: الرجوع لا يجوز أن يتعطّل معها
+        view.postDelayed({
+            if (!answered) {
+                answered = true
+                finish()
+            }
+        }, 1500)
     }
 
     /** ما يستدعيه المختبر من JavaScript: زر «رجوع لنون» وحده. */
