@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/child_store.dart';
 import '../data/features.dart';
 import '../data/grading.dart';
+import '../data/lab.dart';
 import '../data/notes.dart';
 import '../data/portal.dart';
 import '../data/push.dart';
@@ -640,6 +641,8 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                             children: [
                               // الإعلان وشريط الملاحظة الجديدة يحملان فراغهما: لا فراغ حين يغيبان
                               ..._familyTop(),
+                              // أول تبويب يُفتح عليه الطالب
+                              if (tab == _navItems.firstOrNull?.id) ..._labCard(),
                               NColumn(
                                 children: [
                                   ...switch (tab) {
@@ -677,6 +680,49 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
         ),
       ),
     );
+  }
+
+  // ── المختبر الافتراضي ──────────────────────────────────────────────────────
+
+  List<Widget> _labCard() {
+    if (!labSupported || !labEnabled(data?.features, isParent: isParent)) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: NoonSize.gap),
+        child: NPanel(
+          padding: const EdgeInsets.all(14),
+          onTap: _openLab,
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(color: Noon.mist, borderRadius: BorderRadius.circular(NoonRadius.tile)),
+                child: Icon(Icons.science_outlined, size: 24, color: Noon.teal),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('المختبر الافتراضي', style: nText(16, weight: FontWeight.w700, height: 1.375)),
+                    const SizedBox(height: 2),
+                    Text('تجارب علوم تفاعلية', style: nText(12.5, color: Noon.muted)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_left_rounded, size: 22, color: Noon.muted, textDirection: TextDirection.ltr),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _openLab() async {
+    final ok = await openLab(studentId: user.id, studentName: user.name);
+    if (!ok && mounted) showAppSnack(context, 'تعذّر فتح المختبر', error: true);
   }
 
   // ── المودل ────────────────────────────────────────────────────────────────

@@ -83,6 +83,18 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
             </intent-filter>
         </activity>
+        <!-- المختبر الافتراضي (LabActivity.kt): بالعرض، وفي عملية منفصلة فلا يمسّ التطبيق -->
+        <activity
+            android:name=".LabActivity"
+            android:exported="false"
+            android:process=":lab"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LabTheme"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize"/>
         <!-- ملفات السندات المؤقتة تُسلَّم لواتساب وعارض الملفات عبر هذا المزوّد -->
         <provider
             android:name="androidx.core.content.FileProvider"

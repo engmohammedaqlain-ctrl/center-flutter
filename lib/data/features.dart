@@ -28,10 +28,11 @@ const featureKeys = <String>[
   'notify.messages',
   'timetable',
   'payroll.per_lesson',
+  'lab',
 ];
 
 /// مفاتيح الاشتراك: يفعّلها المطور وحده من لوحته — `DEVELOPER_ONLY_FEATURES`.
-const developerOnlyFeatures = ['timetable', 'payroll.per_lesson'];
+const developerOnlyFeatures = ['timetable', 'payroll.per_lesson', 'lab'];
 
 typedef FeatureState = Map<String, bool>;
 typedef FeatureMap = Map<String, bool>;
@@ -205,6 +206,13 @@ const features = <String, FeatureDef>{
     group: FeatureGroup.administration,
     defaultOn: false,
     requires: ['finance.expenses'],
+  ),
+  'lab': FeatureDef(
+    label: 'المختبر الافتراضي',
+    description: 'تجارب علوم تفاعلية في بوابة الطالب، تعمل بلا نت',
+    group: FeatureGroup.familyPortal,
+    defaultOn: false,
+    requires: ['portal.student'],
   ),
   'notify.grades': FeatureDef(
     label: 'إشعار العلامات',

@@ -130,6 +130,8 @@ flutter {
 dependencies {
     // FileProvider: تسليم السندات لواتساب وعارض الملفات (DocumentsBridge)
     implementation("androidx.core:core-ktx:1.13.1")
+    // المختبر الافتراضي: ملفاته من داخل التطبيق إلى WebView (LabActivity)
+    implementation("androidx.webkit:webkit:1.12.1")
     // نسخة المتجر: رابط التنزيل يحمل كود المدرسة (StoreReferrer)
     if (playStore) implementation("com.android.installreferrer:installreferrer:2.2")
 }

@@ -91,6 +91,14 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LAB_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> result.success(
+                    LabActivity.open(this, call.argument<String>("student") ?: "", call.argument<String>("name") ?: ""),
+                )
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -136,6 +144,7 @@ class MainActivity : FlutterActivity() {
         const val ACTION_SHARED = "com.center.center_mobile.SHARED"
         const val EXTRA_SHARED = "shared_files"
         private const val SHARE_CHANNEL = "center/share"
+        private const val LAB_CHANNEL = "center/lab"
         private const val CHANNEL = "center/update_download"
         private const val SCHOOL_CHANNEL = "school"
         private const val NOTIFY_REQUEST = 4711
