@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../data/balance.dart';
 import '../data/attendance_days.dart';
 import '../data/fee_plan.dart';
+import '../data/grade_publish.dart';
 import '../data/grade_plan_sync.dart';
 import '../data/grading.dart';
 import '../data/installment_adjustments.dart';
@@ -421,6 +422,24 @@ class StudentDetailScreen extends StatelessWidget {
                           onGenerate: canEdit ? () => store.generateStudentPortalCode(student.id, forParent: true) : null,
                         ),
                       ],
+                      // الاستثناء من حجب غير المسدد (العلامات والمودل): قرار مالي، لمن يملك الخصم والإعفاء
+                      if (store.settings.gradesHideUnpaid || store.settings.moodleHideUnpaid)
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text('مستثنى من حجب غير المسدد', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('تظهر علاماته ويفتح المودل له وإن كان عليه مستحق', style: TextStyle(fontSize: 11.5)),
+                          value: student.unpaidHoldExempt,
+                          onChanged: store.can('finance.discount')
+                              ? (v) {
+                                  try {
+                                    store.setUnpaidHoldExempt(student.id, v);
+                                  } on StoreException catch (e) {
+                                    showAppSnack(context, e.message, error: true);
+                                  }
+                                }
+                              : null,
+                        ),
                     ],
                   ),
                 ),

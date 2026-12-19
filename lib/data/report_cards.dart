@@ -8,7 +8,7 @@ library;
 import '../models/models.dart';
 import 'school_calendar.dart';
 import 'academic_matching.dart';
-import 'arabic_search.dart';
+import 'subject_order.dart';
 import 'attendance_days.dart';
 import 'grading.dart';
 import 'store.dart';
@@ -41,20 +41,23 @@ class ReportCardStudent {
 }
 
 /// مواد الطالب بعلامة كل فصل ونتيجة السنة، بنظام علامات العام — `buildReportCardRows`.
-/// درجات خارج العام المعروض لا تدخل، والمواد بترتيب أبجدي ثابت فتتطابق شهادات الصف سطراً بسطر.
+/// درجات خارج العام المعروض لا تدخل، والمواد بترتيب المدرسة لها (ثابت: شهادات الصف تتطابق
+/// موادها سطراً بسطر). [subjectOrder] رقم المادة في ترتيب المدرسة (`order_index`).
 List<SubjectGradeSummary> buildReportCardRows(
   Iterable<Evaluation> evaluations,
   GradingSettings grading,
   String gradeLevel,
   String Function(String subjectId) subjectName, {
   AcademicYear? year,
+  int? Function(String subjectId)? subjectOrder,
 }) {
   final inYear = evaluations.where((e) {
     final d = e.evaluationDate.length >= 10 ? e.evaluationDate.substring(0, 10) : e.evaluationDate;
     return year == null || d.isEmpty || (d.compareTo(year.startsOn) >= 0 && d.compareTo(year.endsOn) <= 0);
   });
+  int? order(String id) => subjectOrder?.call(id);
   return subjectGradeSummaries(inYear, grading.scheme, subjectName, grading: grading, gradeLevel: gradeLevel)
-    ..sort((a, b) => compareArabicNames(a.subjectName, b.subjectName));
+    ..sort((a, b) => compareSubjects(a.subjectName, order(a.subjectId), b.subjectName, order(b.subjectId)));
 }
 
 /// علامة فصل للشهادة: المكتمل بعلامته، والجاري بعلامته الحالية ومعه نجمة.
@@ -68,6 +71,55 @@ List<SubjectGradeSummary> buildReportCardRows(
 
 int? _avg(Iterable<double> list) => list.isEmpty ? null : (list.reduce((a, b) => a + b) / list.length).round();
 
+/// مكوّن واحد تُطبع له الشهادة وحده (الشهري، النصفي...) — `ReportCardPart`: بفصله واسمه، فيطابق
+/// نظيره في كل مادة ولو اختلف توزيعها.
+typedef ReportCardPart = ({bool term2, String name});
+
+String reportPartKey(ReportCardPart p) => '${p.term2 ? 'term_2' : 'term_1'}|${p.name}';
+
+String reportPartTermLabel(ReportCardPart p) => p.term2 ? 'الفصل الثاني' : 'الفصل الأول';
+
+TermGrade _termOf(SubjectGradeSummary row, bool term2) => term2 ? row.term2 : row.term1;
+
+/// المكوّنات التي رُصد لها شيء في هذه الشهادات، بترتيب نظام العلامات — `reportCardParts`.
+List<ReportCardPart> reportCardParts(List<ReportCardStudent> cards) {
+  final seen = <String, ReportCardPart>{};
+  for (final term2 in const [false, true]) {
+    for (final card in cards) {
+      for (final row in card.rows) {
+        for (final res in _termOf(row, term2).components) {
+          final ReportCardPart p = (term2: term2, name: res.component.name.trim());
+          if (p.name.isNotEmpty && res.achievedPercent != null) seen.putIfAbsent(reportPartKey(p), () => p);
+        }
+      }
+    }
+  }
+  return [...seen.values];
+}
+
+String _oneDecimal(double n) {
+  final r = (n * 10).round() / 10;
+  return r == r.roundToDouble() ? '${r.round()}' : '$r';
+}
+
+/// علامة مكوّن في مادة من وزنه (نصفي وزنه 20 من 100 = من 20، ومادة من 150 = من 30) — `partCell`.
+/// [max] `null` = المادة بلا هذا المكوّن.
+({String text, double? max, double? pct}) reportPartCell(SubjectGradeSummary row, ReportCardPart part) {
+  final term = _termOf(row, part.term2);
+  final res = term.components.where((r) => r.component.name.trim() == part.name).firstOrNull;
+  if (res == null) return (text: '—', max: null, pct: null);
+  final weights = term.components.fold<double>(0, (s, r) => s + r.component.weight);
+  final total = weights > 0 ? weights : 100;
+  final max = ((res.component.weight / total) * row.fullMark * 10).round() / 10;
+  if (res.exempt) return (text: 'معفى', max: max, pct: null);
+  final pct = res.achievedPercent;
+  if (pct == null) return (text: '—', max: max, pct: null);
+  return (text: _oneDecimal(pct / 100 * max), max: max, pct: pct);
+}
+
+/// العلامة القصوى كما تُطبع (20، 6.7).
+String reportPartMax(double max) => _oneDecimal(max);
+
 String reportResultText(num? pct, double passPercent) => pct == null ? '—' : (pct >= passPercent ? 'ناجح' : 'راسب');
 
 /// معدل الفصل الأول، والثاني، والسنة على الشهادة.
@@ -77,17 +129,20 @@ String reportResultText(num? pct, double passPercent) => pct == null ? '—' : (
       year: _avg([for (final r in card.rows) if (r.yearGrade?.percent case final p?) p]),
     );
 
-/// معدل الشهادة: الفصل الأول وحده، أو معدل السنة.
-int? reportCardAverage(ReportCardStudent card, ReportCardTerms terms) {
+/// معدل الشهادة: مكوّن واحد، أو الفصل الأول وحده، أو معدل السنة.
+int? reportCardAverage(ReportCardStudent card, ReportCardTerms terms, {ReportCardPart? part}) {
+  if (part != null) {
+    return _avg([for (final r in card.rows) if (reportPartCell(r, part).pct case final p?) p]);
+  }
   final a = reportAverages(card);
   return terms == ReportCardTerms.both ? a.year : a.t1;
 }
 
 /// الترتيب على الصف بالمعدل؛ المتساويان يأخذان الترتيب نفسه.
-Map<String, int> reportClassRanks(List<ReportCardStudent> cards, ReportCardTerms terms) {
+Map<String, int> reportClassRanks(List<ReportCardStudent> cards, ReportCardTerms terms, {ReportCardPart? part}) {
   final scored = [
     for (final c in cards)
-      if (reportCardAverage(c, terms) case final avg?) (id: c.id, avg: avg),
+      if (reportCardAverage(c, terms, part: part) case final avg?) (id: c.id, avg: avg),
   ]..sort((a, b) => b.avg.compareTo(a.avg));
   final ranks = <String, int>{};
   for (var i = 0; i < scored.length; i++) {
@@ -179,6 +234,7 @@ ReportCardStudent studentReportCard(
       s.gradeLevel,
       (id) => store.subjectById(id)?.name ?? 'مادة',
       year: year,
+      subjectOrder: (id) => store.subjectById(id)?.orderIndex,
     ),
   );
 }

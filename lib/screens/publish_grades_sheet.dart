@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../data/academic_matching.dart';
-import '../data/arabic_search.dart';
 import '../data/grade_publish.dart';
 import '../data/store.dart';
 import '../models/models.dart';
@@ -127,7 +126,7 @@ class _PublishSheetState extends State<_PublishSheet> {
       builder: (context, _) {
         final s = store.settings;
         final scoped = s.gradesPublishedScoped;
-        final subjects = [...store.subjectsInViewedYear]..sort((a, b) => compareArabicNames(a.name, b.name));
+        final subjects = store.orderedSubjects;
         final options = store.gradeOptions;
         final grades = {
           for (final st in store.students)

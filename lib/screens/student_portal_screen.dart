@@ -12,6 +12,8 @@ import '../data/push.dart';
 import '../data/realtime.dart';
 import '../data/share_inbox.dart';
 import '../data/store.dart';
+import '../data/subject_order.dart';
+import 'self_profile.dart';
 import '../data/schedule_files.dart';
 import '../data/school_calendar.dart';
 import '../models/models.dart';
@@ -597,6 +599,10 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
               // رقم الهوية لا يُعرض: الشاشة قد تكون مفتوحة أمام الآخرين
               sub: isParent ? 'ولي الأمر: $parentName' : [studentName, details].where((s) => s.isNotEmpty).join(' · '),
               onExit: widget.onExit,
+              // «ملفي» للطالب وحده: ولي الأمر يرى ابنه في شريط الأبناء
+              action: !isParent && student != null
+                  ? StudentSelfButton(student: student, classLine: details, color: Noon.onInkSoft)
+                  : null,
             ),
             if (data?.cachedAt case final at?)
               Container(
@@ -676,6 +682,10 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
   // ── المودل ────────────────────────────────────────────────────────────────
 
   List<Widget> _moodleTab() {
+    // المدرسة تحجب المودل عن غير المسدد: القاعدة لا ترسل وحداته، فسطر واحد بدل «لا وحدات»
+    if (data!.moodleHeld) {
+      return const [NEmpty(text: 'المودل يفتح بعد تسديد المستحقات', icon: Icons.menu_book_outlined)];
+    }
     final subjects = data!.subjects;
     return [
       // مواد الطالب كبسولات قابلة للتمرير، والفصل تحتها
@@ -876,11 +886,13 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       rows.sort((a, b) => b.evaluationDate.compareTo(a.evaluationDate));
     }
 
+    // ترتيب المدرسة لموادها كما في الشهادة
+    final order = data!.subjectOrder;
     final names = <String>{
       for (final x in summaries) x.subjectName,
       ...bySubject.keys,
     }.toList()
-      ..sort();
+      ..sort((a, b) => compareSubjects(a, order[a.trim()], b, order[b.trim()]));
 
     if (names.isEmpty) return const [NEmpty(text: 'لا علامات بعد', icon: Icons.workspace_premium_outlined)];
 

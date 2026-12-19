@@ -1,0 +1,58 @@
+import 'package:center_mobile/data/grading.dart';
+import 'package:center_mobile/data/report_cards.dart';
+import 'package:center_mobile/models/models.dart';
+import 'package:flutter_test/flutter_test.dart' hide Evaluation;
+
+/// منقول من `evaluations/__tests__/reportCardPart.test.ts`: شهادة مكوّن واحد (الشهري أو النصفي)
+/// بعلامته من وزنه.
+const scheme = GradingScheme(term1: [
+  GradingComponent(id: 'q', name: 'نصفي', weight: 20),
+  GradingComponent(id: 'm1', name: 'شهري 1', weight: 10),
+  GradingComponent(id: 'f', name: 'نهائي', weight: 70),
+]);
+
+SubjectGradeSummary row(List<({String component, double score, double max})> evals, {double fullMark = 100}) {
+  final list = [
+    for (final (i, e) in evals.indexed)
+      Evaluation(id: 'e$i', studentId: 's', title: '', score: e.score, maxScore: e.max, term: 'term_1', componentId: e.component, subjectId: 'math'),
+  ];
+  final term1 = computeTermGrade(list, scheme, 'term_1', fullMark: fullMark);
+  final term2 = computeTermGrade(const [], scheme, 'term_2', fullMark: fullMark);
+  return SubjectGradeSummary(
+    subjectId: 'math',
+    subjectName: 'رياضيات',
+    term1: term1,
+    term2: term2,
+    fullMark: fullMark,
+    yearGrade: computeYearGrade(term1, term2, fullMark: fullMark),
+  );
+}
+
+const ReportCardPart mid = (term2: false, name: 'نصفي');
+const ReportCardPart monthly = (term2: false, name: 'شهري 1');
+
+void main() {
+  test('العلامة من وزن المكوّن: نصفي 30/40 بوزن 20 = 15 من 20', () {
+    expect(reportPartCell(row([(component: 'q', score: 30, max: 40)]), mid), (text: '15', max: 20.0, pct: 75.0));
+  });
+
+  test('مادة من 150: شهري وزنه 10 = من 15', () {
+    final cell = reportPartCell(row([(component: 'm1', score: 7, max: 10)], fullMark: 150), monthly);
+    expect(cell.max, 15);
+    expect(cell.text, '10.5');
+  });
+
+  test('مكوّن لم يُرصد: شرطة، ومادة بلا المكوّن: بلا علامة قصوى', () {
+    final r = row([(component: 'q', score: 30, max: 40)]);
+    expect(reportPartCell(r, monthly), (text: '—', max: 10.0, pct: null));
+    expect(reportPartCell(r, (term2: false, name: 'غير موجود')).max, isNull);
+  });
+
+  test('قائمة المكوّنات: المرصود وحده، والمعدل والترتيب بالمكوّن', () {
+    final a = ReportCardStudent(id: 'a', studentName: 'أ', gradeLevel: '', section: '', rows: [row([(component: 'q', score: 30, max: 40)])], homeroomName: '');
+    final b = ReportCardStudent(id: 'b', studentName: 'ب', gradeLevel: '', section: '', rows: [row([(component: 'q', score: 36, max: 40)])], homeroomName: '');
+    expect(reportCardParts([a]), [mid]);
+    expect(reportCardAverage(a, ReportCardTerms.both, part: mid), 75);
+    expect(reportClassRanks([a, b], ReportCardTerms.both, part: mid), {'b': 1, 'a': 2});
+  });
+}

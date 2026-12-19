@@ -10,7 +10,6 @@ import '../models/models.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_count.dart';
-import '../widgets/home_shortcut.dart';
 import '../widgets/noon_ui.dart';
 import '../widgets/widgets.dart';
 import 'app_update_sheet.dart';
@@ -114,12 +113,6 @@ class PortalChromeHeader extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (action != null) ...[action!, const SizedBox(width: 6)],
-          // بلا زر «تثبيت»: التطبيق مثبَّت أصلاً. عرض اختصار المدرسة مرة واحدة يبقى
-          HomeShortcutButton(
-            name: branding.name,
-            logo: branding.logo,
-            builder: (_) => const SizedBox.shrink(),
-          ),
           NBtn(
             tone: NBtnTone.onDark,
             small: true,

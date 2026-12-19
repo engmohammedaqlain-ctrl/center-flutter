@@ -38,7 +38,6 @@ import 'theme/app_theme.dart';
 import 'widgets/auth_frame.dart';
 import 'widgets/brand_loading.dart';
 import 'widgets/animated_count.dart';
-import 'widgets/home_shortcut.dart';
 import 'widgets/platform_notices.dart';
 import 'widgets/subscription_banner.dart';
 import 'widgets/widgets.dart' show confirmSheet, decodeLogo, launchWaWithText;
@@ -231,7 +230,6 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     AppStore.instance.addListener(_maybePrompt);
     AppStore.instance.addListener(_onTenant);
     AppStore.instance.addListener(_onShared);
-    AppStore.instance.addListener(_offerShortcut);
     ShareInbox.instance.addListener(_onShared);
     unawaited(ClientConfig.instance.refresh(force: true));
     // قبل تثبيت بناء جديد: ارفع المعلّق حتى لا تضيع البيانات بعد المسح
@@ -269,28 +267,8 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     AppStore.instance.removeListener(_maybePrompt);
     AppStore.instance.removeListener(_onTenant);
     AppStore.instance.removeListener(_onShared);
-    AppStore.instance.removeListener(_offerShortcut);
     ShareInbox.instance.removeListener(_onShared);
     super.dispose();
-  }
-
-  /// اختصار المدرسة على الشاشة الرئيسية: يُعرض مرة على الجهاز بعد دخول الإدارة،
-  /// وبعدها من القائمة. البوابات تعرضه من ترويستها (`HomeShortcutButton`).
-  void _offerShortcut() {
-    final store = AppStore.instance;
-    if (!HomeShortcut.available || !store.ready || !store.loggedIn || store.isMasterAdmin) return;
-    if (store.needsInitialSetup || store.institutionName.trim().isEmpty) return;
-    store.removeListener(_offerShortcut);
-    // بعد أن تستقر الشاشة الأولى، لا فوق انتقالها
-    unawaited(Future<void>.delayed(const Duration(seconds: 2), () async {
-      if (!mounted || !store.loggedIn) return;
-      await offerSchoolShortcut(
-        _messengerKey.currentState,
-        code: store.currentTenant?.code ?? SchoolBrand.instance.code ?? '',
-        name: store.institutionName.trim(),
-        logo: store.institutionLogo,
-      );
-    }));
   }
 
   bool _sharing = false;

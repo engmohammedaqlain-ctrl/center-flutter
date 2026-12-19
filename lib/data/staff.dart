@@ -269,18 +269,30 @@ class PayrollEntries {
     ]);
   }
 
-  /// إلغاء سند راتب يعيد شهره مفتوحاً: يفك السند والحساب المثبّت ومقتطع السلفة
-  /// من سطره — `FinanceService.cancelSpend`.
-  static Future<void> clearPayout(String payoutId) => supabaseUpdate(
+  /// إلغاء سند يفك الحساب المثبّت ومقتطع السلفة من سطر شهره — `FinanceService.cancelSpend`.
+  ///
+  /// راتب على دفعات (`reopen` من `reopenAfterCancel`): يعود شهره دفعات جارية بآخر دفعة باقية،
+  /// أو مفتوحاً إن لم يبقَ منها شيء. كان يُعاد فتحه بإلغاء السند المربوط وحده، فيبقى شهر بدفعات
+  /// قائمة يُرى مفتوحاً ويُصرف كاملاً من جديد.
+  static Future<void> clearPayout(
+    String payoutId, {
+    String teacherId = '',
+    ({String month, String? keepPayoutId})? reopen,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    if (reopen != null && teacherId.isNotEmpty) {
+      await supabaseUpdate(
         'payroll_entries',
-        {'payout_id': 'eq.$payoutId'},
-        {
-          'payout_id': null,
-          'snapshot': null,
-          'advance_recovered': null,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
+        {'teacher_id': 'eq.$teacherId', 'month': 'eq.${reopen.month}'},
+        {'payout_id': reopen.keepPayoutId, 'snapshot': null, 'advance_recovered': null, 'updated_at': now},
       );
+    }
+    await supabaseUpdate(
+      'payroll_entries',
+      {'payout_id': 'eq.$payoutId'},
+      {'payout_id': null, 'snapshot': null, 'advance_recovered': null, 'updated_at': now},
+    );
+  }
 
   /// يُثبّت الحساب كما صُرف ومقتطع السلفة وربط السند في سطر الشهر. بلا سند (`payoutId` فارغ):
   /// شهر أكلت السلفة راتبه كله، يُسوّى بلا نقد ويُقتطع من رصيدها.

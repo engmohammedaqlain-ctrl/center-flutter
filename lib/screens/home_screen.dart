@@ -504,13 +504,14 @@ class _HomeState extends State<_Home> {
 
   /// المعلم الغائب أو المُجاز اليوم: شعبه بلا معلم، وأعداد الموظفين اليوم.
   Future<void> _loadStaff(AppStore store) async {
-    if (!store.isAdminUser) return;
     final tenant = store.tenantId;
-    if (tenant != null && !store.isStaffSession) {
+    if (store.isAdminUser && tenant != null && !store.isStaffSession) {
       dailyBackupProblem(tenant).then((issue) {
         if (mounted) setState(() => backupIssue = issue);
       }).catchError((Object _) {});
     }
+    // دوام الموظفين وإجازاتهم لمن يراها — `seesStaff`
+    if (!store.can('attendance.staff')) return;
     final today = isoDate(DateTime.now());
     final r = await Future.wait([StaffService.days(today, today), StaffService.leaves()]);
     if (!mounted) return;
@@ -927,9 +928,9 @@ class _HomeState extends State<_Home> {
         ),
       if (approvals > 0) 'approve': _Pending(label: 'علامات بانتظار الاعتماد', value: '$approvals', onTap: () => widget.onSection('evaluations')),
       if (requests > 0) 'fin': _Pending(label: 'طلبات مالية', value: '$requests', onTap: () => widget.onSection('finance')),
-      if (store.isAdminUser && leaveRequests > 0) 'leave': _Pending(label: 'طلبات إجازة', value: '$leaveRequests', onTap: () => widget.onSection('attendance')),
+      if (store.can('attendance.staff') && leaveRequests > 0) 'leave': _Pending(label: 'طلبات إجازة', value: '$leaveRequests', onTap: () => widget.onSection('attendance')),
       if (backupIssue != null) 'backup': _Pending(label: 'النسخة اليومية', value: backupIssue!, onTap: () => widget.onSection('settings')),
-      if (store.isAdminUser && staff.absent > 0) 'staff': _Pending(label: 'موظفون غائبون', value: '${staff.absent}', onTap: () => widget.onSection('attendance')),
+      if (store.can('attendance.staff') && staff.absent > 0) 'staff': _Pending(label: 'موظفون غائبون', value: '${staff.absent}', onTap: () => widget.onSection('attendance')),
     };
 
     // الرسم: الحضور خطاً، والبقية أعمدة يومية لآخر 30 يوماً
@@ -1228,7 +1229,7 @@ class _HomeState extends State<_Home> {
             count: s.chronic.length,
             hint: 'غاب ${store.settings.followup.chronicPercent.round()}% من الأيام فأكثر · آخر 30 يوماً',
           ),
-        if (shown('staff') && store.isAdminUser && staff.late + staff.onLeave > 0)
+        if (shown('staff') && store.can('attendance.staff') && staff.late + staff.onLeave > 0)
           _card('الموظفون اليوم', [
             if (staff.late > 0) _row('متأخر', '', '${staff.late}', color: _excused, onTap: () => widget.onSection('attendance')),
             if (staff.onLeave > 0) _row('في إجازة', '', '${staff.onLeave}', onTap: () => widget.onSection('attendance')),

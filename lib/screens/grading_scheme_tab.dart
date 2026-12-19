@@ -113,6 +113,24 @@ class _GradingSchemeTabState extends State<GradingSchemeTab> {
                       onPick: (v) => store.writeSettingsPatch({'grades_publish_manual': v == 'manual' ? true : null}),
                     ),
                   ),
+                  // مفروض في القاعدة، وللإدارة استثناء طالب من ملفه
+                  _Line(
+                    label: 'إخفاء علامات غير المسدد',
+                    tooltip: 'من عليه قسط حلّ موعده ولم يُسدَّد لا تظهر علاماته له ولا لأهله حتى يسدد',
+                    child: Switch.adaptive(
+                      value: store.settings.gradesHideUnpaid,
+                      onChanged: (v) => store.writeSettingsPatch({'grades_hide_unpaid': v ? true : null}),
+                    ),
+                  ),
+                  if (store.isFeatureOn('moodle') && store.isFeatureOn('portal.student.moodle'))
+                    _Line(
+                      label: 'حجب المودل عن غير المسدد',
+                      tooltip: 'من عليه قسط حلّ موعده ولم يُسدَّد لا يفتح المودل حتى يسدد',
+                      child: Switch.adaptive(
+                        value: store.settings.moodleHideUnpaid,
+                        onChanged: (v) => store.writeSettingsPatch({'moodle_hide_unpaid': v ? true : null}),
+                      ),
+                    ),
                   if (s.mode != 'monthly') ...[
                     _Line(
                       label: 'نتيجة السنة',

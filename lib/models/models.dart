@@ -518,6 +518,7 @@ class Student {
     this.originalArea = '',
     this.healthStatus = 'سليم',
     this.orphanStatus = '',
+    this.unpaidHoldExempt = false,
     this.medicalCondition = '',
     this.parentJob = '',
     this.parentSecondaryPhone = '',
@@ -581,6 +582,9 @@ class Student {
 
   /// `father` أو `mother` أو `both`، والفارغ غير يتيم — `orphan_status`.
   String orphanStatus;
+
+  /// مستثنى من حجب العلامات والمودل لعدم السداد (قرار الإدارة) — `unpaid_hold_exempt`.
+  bool unpaidHoldExempt;
   String medicalCondition;
   String parentJob;
   String parentSecondaryPhone;
@@ -673,6 +677,7 @@ class Student {
       'original_area': originalArea,
       'health_status': healthStatus,
       'orphan_status': orphanStatus.isEmpty ? null : orphanStatus,
+      'unpaid_hold_exempt': unpaidHoldExempt,
       'medical_condition': medicalCondition,
       'parent_job': parentJob,
       'parent_secondary_phone': parentSecondaryPhone,
@@ -753,6 +758,7 @@ class Student {
       originalArea: '${m['original_area'] ?? ''}',
       healthStatus: '${m['health_status'] ?? 'سليم'}',
       orphanStatus: '${m['orphan_status'] ?? ''}',
+      unpaidHoldExempt: m['unpaid_hold_exempt'] == true,
       medicalCondition: '${m['medical_condition'] ?? ''}',
       parentJob: '${m['parent_job'] ?? ''}',
       parentSecondaryPhone: '${m['parent_secondary_phone'] ?? ''}',
@@ -1160,6 +1166,7 @@ class SubjectItem {
     this.gradeLevel = 'عام / كل المراحل',
     List<String>? gradeLevels,
     this.description = '',
+    this.orderIndex,
     this.academicYearId = '',
     this.syncStatus = 'synced',
     this.createdAt,
@@ -1176,6 +1183,9 @@ class SubjectItem {
   /// المراحل التي تُدرَّس فيها المادة؛ فارغة = كل المراحل.
   List<String> gradeLevels;
   String description;
+
+  /// ترتيب المدرسة للمادة؛ الفارغ = الترتيب المتعارف من اسمها (`compareSubjects`).
+  int? orderIndex;
   String academicYearId;
   String syncStatus;
   String? createdAt;
@@ -1200,6 +1210,7 @@ class SubjectItem {
       'grade_level': unique.isEmpty ? 'عام / كل المراحل' : unique.first,
       'grade_levels': unique,
       'description': description,
+      'order_index': orderIndex,
       'academic_year_id': academicYearId.isEmpty ? null : academicYearId,
       'created_at': createdAt,
       'updated_at': updatedAt,
@@ -1226,6 +1237,7 @@ class SubjectItem {
       gradeLevel: grades.isEmpty ? 'عام / كل المراحل' : grades.first,
       gradeLevels: grades,
       description: '${m['description'] ?? ''}',
+      orderIndex: (m['order_index'] as num?)?.toInt(),
       academicYearId: '${m['academic_year_id'] ?? ''}',
       syncStatus: '${m['sync_status'] ?? 'synced'}',
       createdAt: m['created_at']?.toString(),
@@ -2240,6 +2252,7 @@ class TeacherPayout {
     this.paidByName = '',
     this.method = 'cash',
     this.notes = '',
+    this.paidTo = '',
     this.cancelled = false,
     this.cancelReason = '',
     this.syncStatus = 'synced',
@@ -2266,6 +2279,10 @@ class TeacherPayout {
   String method;
   String notes;
 
+  /// حساب الموظف الذي استلم عليه (بنك، محفظة، نقداً) — `paid_to`. الراتب يُصرف على دفعات
+  /// من حسابات مختلفة.
+  String paidTo;
+
   /// سند أُلغي بسببه — كالمصروف.
   bool cancelled;
   String cancelReason;
@@ -2287,6 +2304,7 @@ class TeacherPayout {
     'paid_by_name': paidByName.isEmpty ? null : paidByName,
     'payment_method': method,
     'notes': notes.isEmpty ? null : notes,
+    'paid_to': paidTo.isEmpty ? null : paidTo,
     'is_cancelled': cancelled,
     'cancelled_reason': cancelReason.isEmpty ? null : cancelReason,
     'created_at': createdAt,
@@ -2308,6 +2326,7 @@ class TeacherPayout {
     paidByName: '${m['paid_by_name'] ?? ''}',
     method: '${m['payment_method'] ?? 'cash'}',
     notes: '${m['notes'] ?? ''}',
+    paidTo: '${m['paid_to'] ?? ''}'.trim(),
     cancelled: m['is_cancelled'] == true,
     cancelReason: '${m['cancelled_reason'] ?? ''}',
     syncStatus: '${m['sync_status'] ?? 'synced'}',

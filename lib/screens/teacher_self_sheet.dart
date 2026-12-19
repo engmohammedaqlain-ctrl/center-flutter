@@ -9,11 +9,12 @@ import '../models/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/admin_ui.dart';
 import '../widgets/widgets.dart';
+import 'self_profile.dart';
 import 'teacher_payslips.dart';
 
 const _plansBucket = 'lesson-plans';
 
-/// زر «ملفي» في شريط المعلم — `TeacherSelfModal`: الإجازات والتحضير، و«الراتب» لمن صُرف له.
+/// زر «ملفي» في شريط المعلم — `TeacherSelfModal`: بياناته، والإجازات والتحضير، و«الراتب» لمن صُرف له.
 class TeacherSelfButton extends StatelessWidget {
   const TeacherSelfButton({
     super.key,
@@ -58,7 +59,7 @@ class _SelfSheet extends StatefulWidget {
 }
 
 class _SelfSheetState extends State<_SelfSheet> {
-  String tab = 'leave';
+  String tab = 'info';
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +69,7 @@ class _SelfSheetState extends State<_SelfSheet> {
         SegmentedButton<String>(
           showSelectedIcon: false,
           segments: [
+            const ButtonSegment(value: 'info', label: Text('بياناتي')),
             const ButtonSegment(value: 'leave', label: Text('الإجازات')),
             const ButtonSegment(value: 'plans', label: Text('التحضير')),
             if (widget.slips.isNotEmpty) const ButtonSegment(value: 'pay', label: Text('الراتب')),
@@ -76,6 +78,10 @@ class _SelfSheetState extends State<_SelfSheet> {
           onSelectionChanged: (v) => setState(() => tab = v.first),
         ),
         switch (tab) {
+          'info' => TeacherProfileView(
+              teacherId: widget.teacherId,
+              subjectName: (id) => widget.classes.where((c) => c.group.subjectId == id).firstOrNull?.subjectName ?? '',
+            ),
           'pay' => payslipListView(widget.slips),
           'plans' => _Plans(tenantId: widget.tenantId, teacherId: widget.teacherId, classes: widget.classes),
           _ => _Leaves(tenantId: widget.tenantId, teacherId: widget.teacherId),

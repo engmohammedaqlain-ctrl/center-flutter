@@ -28,6 +28,14 @@ class PublishScope {
 extension GradePublishSettings on AppSettings {
   bool get gradesPublishManual => extra['grades_publish_manual'] == true;
 
+  /// من عليه قسط حلّ موعده ولم يُسدَّد لا تصل علاماته بوابته — `grades_hide_unpaid`، مفروض في
+  /// القاعدة (`portal_grades_held`).
+  bool get gradesHideUnpaid => extra['grades_hide_unpaid'] == true;
+
+  /// ومثله المودل: لا يقرأ وحداته ولا دروسه ولا ملفاته — `moodle_hide_unpaid`، مفروض في القاعدة
+  /// (`portal_moodle_held`، 20261203_moodle_hide_unpaid.sql).
+  bool get moodleHideUnpaid => extra['moodle_hide_unpaid'] == true;
+
   String get gradesPublishedUntil {
     final v = '${extra['grades_published_until'] ?? ''}';
     return _dateRe.hasMatch(v) ? v : '';

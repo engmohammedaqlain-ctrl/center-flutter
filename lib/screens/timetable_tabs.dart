@@ -275,7 +275,6 @@ class _NumBox extends StatefulWidget {
   final int value;
   final ValueChanged<int> onSave;
   final bool enabled;
-  final double width;
 
   @override
   State<_NumBox> createState() => _NumBoxState();
@@ -308,7 +307,7 @@ class _NumBoxState extends State<_NumBox> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: widget.width,
+        width: 58,
         child: TextField(
           controller: controller,
           focusNode: focus,

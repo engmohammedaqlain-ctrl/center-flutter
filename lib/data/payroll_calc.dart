@@ -358,12 +358,97 @@ double advanceBalance(List<TeacherPayout> payouts, List<PayrollEntryRow> entries
   return math.max(0.0, _r2(balance));
 }
 
-/// صُرف راتب الشهر من قبل — `PayrollService.alreadyPaid`: بسطر مسوّى (بسنده أو بلا سند
-/// حين أكلت السلفة الراتب)، أو بسند راتب لشهره. يمنع سنداً ثانياً (نقرتان، شاشة قديمة).
-bool alreadyPaid(List<TeacherPayout> payouts, List<PayrollEntryRow> entries, String month) {
-  final ids = {for (final p in payouts) p.id};
-  if (entries.any((e) => e.month == month && _settled(e, ids))) return true;
-  return payouts.any((p) => (p.payoutType.isEmpty || p.payoutType == 'salary') && payoutMonthOf(p) == month);
+/// راتب الشهر يُصرف على دفعات — `salaryPayments.ts`: كل دفعة سند راتب بمبلغها وتاريخها ومن أي
+/// حساب للمدرسة وإلى أي حساب للموظف (400 على بنك فلسطين، ثم 300 على محفظته، ثم 500 نقداً).
+///
+/// - `open`: لم يُصرف منه شيء.
+/// - `partial`: صُرفت منه دفعات والباقي مفتوح. الحساب حيّ، والباقي = الصافي − المصروف.
+/// - `paid`: اكتمل. الحساب مثبّت كما صُرف ومقتطع السلفة معه.
+/// - `legacy`: راتب صُرف قبل الكشف المفصّل، بلا سطر شهر يربطه.
+typedef SalaryMonthState = ({String status, double paid});
+
+bool _isSalary(TeacherPayout p) => p.payoutType.isEmpty || p.payoutType == 'salary';
+
+/// دفعات راتب الشهر القائمة (بلا الملغاة)، الأقدم أولاً — `salaryPaymentsOf`.
+List<TeacherPayout> salaryPaymentsOf(List<TeacherPayout> payouts, String month) {
+  final out = payouts.where((p) => !p.cancelled && _isSalary(p) && payoutMonthOf(p) == month).toList();
+  out.sort((a, b) {
+    final byDate = a.paymentDate.compareTo(b.paymentDate);
+    return byDate != 0 ? byDate : (a.createdAt ?? '').compareTo(b.createdAt ?? '');
+  });
+  return out;
+}
+
+/// مجموع دفعات، بالقرش — `paidSum`.
+double paidSum(List<TeacherPayout> payments) => _r2(payments.fold<double>(0, (n, p) => n + p.amount));
+
+/// حالة راتب الشهر من سطره ودفعاته — `salaryMonthState`. المكتمل يبقى مكتملاً ما دامت دفعاته
+/// تغطي ما ثُبّت: إلغاء أي دفعة منه يعيده دفعات جارية بباقيه. سطر الشهر يحمل آخر دفعة.
+SalaryMonthState salaryMonthState(PayrollEntryRow? entry, List<TeacherPayout> payments) {
+  final paid = paidSum(payments);
+  if (entry != null && entry.hasSnapshot) {
+    final fixed = entry.paid ?? 0;
+    // سُوّي بلا سند حين أكلت السلفة الراتب كله
+    final settledZero = entry.payoutId.isEmpty && fixed == 0;
+    final covered = entry.payoutId.isNotEmpty && payments.any((p) => p.id == entry.payoutId) && paid + 0.5 >= fixed;
+    if (settledZero || covered) return (status: 'paid', paid: paid);
+  }
+  // للشهر سطر ودفعات قائمة: دفعات جارية، ولو فكّ ربطها إصدار قديم حين أُلغيت الدفعة المربوطة
+  if (entry != null && payments.isNotEmpty) return (status: 'partial', paid: paid);
+  // راتب صُرف قبل الكشف المفصّل: لا سطر شهر له
+  if (payments.isNotEmpty) return (status: 'legacy', paid: paid);
+  return (status: 'open', paid: 0.0);
+}
+
+/// سطر الموظف في الشهر من سطور كل نسخه عبر السنين — `PayrollService.monthState`: سطره هو،
+/// وإن لم يُصرف منه شيء فسطر نسخة أخرى صُرف منها (راتب حزيران من نسخة السنة الماضية).
+PayrollEntryRow? monthEntryOf(List<PayrollEntryRow> entries, String teacherId, String month) {
+  final inMonth = entries.where((e) => e.month == month).toList();
+  bool used(PayrollEntryRow e) => e.payoutId.isNotEmpty || e.hasSnapshot;
+  final own = inMonth.where((e) => e.teacherId == teacherId).firstOrNull;
+  if (own != null && used(own)) return own;
+  return inMonth.where(used).firstOrNull ?? own ?? inMonth.firstOrNull;
+}
+
+/// اكتمل صرف راتب الشهر (لا دفعات جارية) — `PayrollService.alreadyPaid`: بسطر مصروف (بسنده أو
+/// مسوّى بلا سند) أو بسند راتب قديم لشهره. يمنع سنداً زائداً (نقرتان، شاشة قديمة).
+bool alreadyPaid(List<TeacherPayout> payouts, List<PayrollEntryRow> entries, String month, {String teacherId = ''}) {
+  final state = salaryMonthState(monthEntryOf(entries, teacherId, month), salaryPaymentsOf(payouts, month));
+  return state.status == 'paid' || state.status == 'legacy';
+}
+
+/// حسابات استلام الموظف كما صُرف له من قبل، الأحدث أولاً بلا تكرار — `receivingAccounts`.
+List<String> receivingAccounts(List<TeacherPayout> payouts) {
+  final sorted = [...payouts]..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
+  final out = <String>[];
+  for (final p in sorted) {
+    final to = p.paidTo.trim();
+    if (to.isEmpty || p.cancelled || out.contains(to)) continue;
+    out.add(to);
+  }
+  return out;
+}
+
+/// «إلى» الافتراضي: آخر حساب استلم عليه، وإلا نقداً — `CASH_TO`.
+const cashTo = 'نقداً';
+
+/// ملاحظة سند الدفعة — `paymentNote`: الشهر، ورقم الدفعة إن تعددت، وإلى أين.
+String paymentNote(String monthText, int index, String? paidTo) {
+  final to = (paidTo ?? '').trim();
+  return [
+    'راتب $monthText',
+    if (index > 1) 'دفعة $index',
+    if (to.isNotEmpty) 'إلى: $to',
+  ].join(' · ');
+}
+
+/// سطر الشهر بعد إلغاء دفعة راتب — `FinanceService.cancelSpend`: يعود دفعات جارية بآخر دفعة
+/// باقية، أو مفتوحاً إن لم يبقَ منها شيء. `null`: السند ليس راتباً.
+({String month, String? keepPayoutId})? reopenAfterCancel(TeacherPayout payout, List<TeacherPayout> payouts) {
+  if (!_isSalary(payout)) return null;
+  final month = payoutMonthOf(payout);
+  final left = salaryPaymentsOf(payouts.where((p) => p.id != payout.id && p.teacherId == payout.teacherId).toList(), month);
+  return (month: month, keepPayoutId: left.isEmpty ? null : left.last.id);
 }
 
 class PayrollCalc {

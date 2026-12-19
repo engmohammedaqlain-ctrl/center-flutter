@@ -55,10 +55,10 @@ Map<String, dynamic> _withFullName(Map<String, dynamic> row) {
 /// أسماء طلاب البوابة بلا PII — للرصد والحضور.
 const _portalStudentCols = 'id,first_name,last_name,full_name,section,grade_level,status';
 
-String _inList(Iterable<String> values) => 'in.(${values.map((v) => '"$v"').join(',')})';
+/// معرّفات طلب الأسماء الواحد: رابط PostgREST له حد طول (~16 ألف حرف).
+const portalIdChunk = 100;
 
-/// معرّفات الدفعة الواحدة في in(): نحو 7 آلاف حرف لمعرّفات UUID بعلامات تنصيصها المرمّزة
-const _idChunk = 150;
+String _inList(Iterable<String> values) => 'in.(${values.map((v) => '"$v"').join(',')})';
 
 /// صفوف لا بدّ أن تصل. `null` من [supabaseSelect] يعني أن السحابة لم تُجب،
 /// فيُرمى بدل أن يُبتلع كأنه «لا صفوف»: القارئ عنده كاشٌ يعرضه ومؤشر اتصال
@@ -637,6 +637,8 @@ class StudentPortalData {
     this.features,
     this.cachedAt,
     this.gradesHeld = false,
+    this.moodleHeld = false,
+    this.subjectOrder = const {},
   });
 
   final Student student;
@@ -644,8 +646,14 @@ class StudentPortalData {
   final List<PortalSubject> subjects;
   final List<StudentEvaluation> evaluations;
 
+  /// ترتيب المدرسة لموادها باسم المادة (`order_index`) — كما في الشهادة.
+  final Map<String, int?> subjectOrder;
+
   /// المدرسة تحجب العلامات حتى تسديد المستحقات (`portal_grades_held`)، فتُعرض جملة بدلها.
   final bool gradesHeld;
+
+  /// ومثلها المودل (`portal_moodle_held`): القاعدة لا ترسل وحداته، فتُعرض جملة بدل «لا وحدات».
+  final bool moodleHeld;
   final PortalAttendance attendance;
   final PortalFinance finance;
 
@@ -1434,7 +1442,7 @@ class PortalService {
       supabaseSelect('groups', filters: tenant),
       // أسماء المعلمين عبر portal_teachers (RLS للطالب) — جدول teachers محجوب عنه
       supabaseSelect('portal_teachers', filters: tenant, columns: 'id,name'),
-      supabaseSelect('subjects', filters: tenant, columns: 'id,name'),
+      supabaseSelect('subjects', filters: tenant, columns: 'id,name,order_index'),
       supabaseSelect('rooms', filters: tenant, columns: 'id,name'),
       supabaseSelect('installments', filters: byStudent),
       supabaseSelect('payments', filters: byStudent),
@@ -1442,6 +1450,8 @@ class PortalService {
       supabaseSelect('student_evaluations', filters: byStudent),
       // عليه قسط حلّ موعده والمدرسة تحجب علاماته: القاعدة لا ترسلها، وهذا ليُعرض السبب
       supabaseRpc('portal_grades_held', const {}),
+      // ومثلها المودل: الدالة تقف عند خيار المدرسة واستثناء الطالب
+      supabaseRpc('portal_moodle_held', const {}),
     ]);
 
     List<Map<String, dynamic>> at(int i) =>
@@ -1472,6 +1482,7 @@ class PortalService {
       'attendance': at(9),
       'evaluations': results[11] == true ? const <Map<String, dynamic>>[] : at(10),
       'grades_held': results[11] == true,
+      'moodle_held': results[12] == true,
       'sessions': sessionRows ?? const <Map<String, dynamic>>[],
       // نسخة ناقصة تُعرض ولا تُحفظ: لا تحلّ محل كاملة سابقة
       'complete': results.sublist(2, 11).every((r) => r != null) && sessionRows != null,
@@ -1580,6 +1591,11 @@ class PortalService {
       subjects: subjects,
       evaluations: evaluations,
       gradesHeld: gradesHeld,
+      moodleHeld: raw['moodle_held'] == true,
+      subjectOrder: {
+        for (final s in at('subjects'))
+          if ('${s['name'] ?? ''}'.trim().isNotEmpty) '${s['name']}'.trim(): (s['order_index'] as num?)?.toInt(),
+      },
       attendance: PortalAttendance(
         total: marks.length,
         present: present,
@@ -1631,28 +1647,30 @@ class PortalService {
   /// أسماء طلاب بمعرّفاتهم، على دفعات تتسع لها روابطها. `null` = لم تُجب السحابة.
   /// القائمة الفارغة = أجابت ولا طلاب.
   Future<List<Map<String, dynamic>>?> _portalStudentRows(
-    Set<String> ids,
+    Set<String> enrolledIds,
     Map<String, String> tenant,
   ) async {
-    if (ids.isEmpty) return const [];
-    final all = ids.toList();
-    final out = <Map<String, dynamic>>[];
-    for (var i = 0; i < all.length; i += _idChunk) {
-      final idFilter = {'id': _inList(all.skip(i).take(_idChunk))};
-      final viaView = await supabaseSelectAll(
-        'portal_students',
-        filters: {...tenant, ...idFilter},
-        columns: _portalStudentCols,
-      );
-      if (viaView != null && viaView.isNotEmpty) {
-        out.addAll([for (final r in viaView) _withFullName(r)]);
-        continue;
-      }
-      final rows = await supabaseSelectAll('students', filters: idFilter, columns: _portalStudentCols);
-      if (rows == null && viaView == null) return null;
-      out.addAll([for (final r in rows ?? const <Map<String, dynamic>>[]) _withFullName(r)]);
+    if (enrolledIds.isEmpty) return const [];
+    // المعرّفات دفعاتٍ لا قائمة واحدة في الرابط: معلم بـ 759 طالباً طلبها برابط 28 ألف حرف فرفضته
+    // السحابة، فظهرت صفوفه بلا أسماء (المستر، 11/2026) — كالويب. أي دفعة فاشلة تُفشل الطلب كله
+    final ids = enrolledIds.toList()..sort();
+    final chunks = [
+      for (var i = 0; i < ids.length; i += portalIdChunk) ids.sublist(i, i + portalIdChunk > ids.length ? ids.length : i + portalIdChunk),
+    ];
+    Future<List<Map<String, dynamic>>?> fetch(String table, Map<String, String> base) async {
+      final pages = await Future.wait([
+        for (final c in chunks) supabaseSelect(table, filters: {...base, 'id': _inList(c)}, columns: _portalStudentCols),
+      ]);
+      if (pages.any((p) => p == null)) return null;
+      return [for (final p in pages) ...p!];
     }
-    return out;
+
+    final viaView = await fetch('portal_students', tenant);
+    if (viaView != null && viaView.isNotEmpty) return [for (final r in viaView) _withFullName(r)];
+
+    final rows = await fetch('students', const {});
+    if (rows != null) return [for (final r in rows) _withFullName(r)];
+    return viaView == null ? null : const [];
   }
 
   /// بحث أسماء طلاب بمعرّفاتهم — لسجل التقييمات حين يغيب الطالب عن كشف الشعبة الحالية.

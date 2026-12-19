@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../data/doc_export.dart';
@@ -20,6 +22,9 @@ import 'expense_voucher_screen.dart';
 
 const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+/// دفعات جارية والباقي مفتوح: عنبري كالويب.
+const _partialTone = Color(0xFFB45309);
+
 /// صف موظف في شهر — `PayrollRow`.
 class _Row {
   const _Row({
@@ -30,29 +35,54 @@ class _Row {
     required this.payout,
     required this.amount,
     required this.cols,
+    this.payments = const [],
+    this.paid = 0,
+    this.remaining = 0,
   });
 
   final Teacher teacher;
   final PayrollCalc calc;
   final PayrollEntryRow? entry;
 
-  /// `open` أو `paid` أو `legacy`.
+  /// `open` أو `partial` (دفعات والباقي مفتوح) أو `paid` أو `legacy` — `SalaryMonthStatus`.
   final String status;
+
+  /// سند الشهر: المربوط بسطره، وإلا آخر دفعة.
   final TeacherPayout? payout;
   final double amount;
   final PayrollColumns cols;
 
-  bool get done => status != 'open';
+  /// دفعات راتب الشهر القائمة، الأقدم أولاً.
+  final List<TeacherPayout> payments;
+
+  /// مجموع ما صُرف من الشهر.
+  final double paid;
+
+  /// باقي الصافي بعد الدفعات (مفتوح ودفعات جارية).
+  final double remaining;
+
+  /// اكتمل الصرف: أرقام ثابتة. الدفعات الجارية حسابها حيّ يُعدَّل.
+  bool get done => status == 'paid' || status == 'legacy';
+  bool get partial => status == 'partial';
   RowAmounts get amounts => rowAmounts(cols, amount);
   ({int absence, int advance, int other}) get cuts {
     final a = amounts;
-    return splitCut(a.cut, cols.absence, status == 'open' ? calc.advance : _paidAdvance);
+    return splitCut(a.cut, cols.absence, done ? _paidAdvance : calc.advance);
   }
 
   double get _paidAdvance => status == 'paid' ? (entry?.advanceRecovered ?? 0) : 0;
 
-  /// ما يُعتمد: صافٍ يُصرف، أو صافٍ صفر أكلته السلفة فيُسوّى بلا سند.
-  bool get payable => status == 'open' && (amount > 0 || calc.advance > 0);
+  /// ما يُعتمد: صافٍ يُصرف، أو صافٍ صفر أكلته السلفة فيُسوّى بلا سند، أو باقي دفعات جارية.
+  bool get payable => (status == 'open' && (amount > 0 || calc.advance > 0)) || partial;
+
+  /// حالة الصف في الكشف المنزَّل — `rowStatusText`.
+  String get statusText {
+    if (status == 'open') return 'لم يُصرف';
+    if (partial) return 'صُرف ${trimNum(paid.roundToDouble())} · باقي ${trimNum(remaining)}';
+    final day = (payout?.paymentDate ?? '').padRight(10).substring(0, 10).trim().split('-').reversed.join('/');
+    final n = payments.length;
+    return '${day.isEmpty ? 'صُرف' : 'صُرف $day'}${n > 1 ? ' ($n دفعات)' : ''}';
+  }
 }
 
 /// الرواتب جدول واحد — `PayrollDesk`: الراتب − غياب − سلفة − خصم + إضافة = الصافي، بحالتين:
@@ -109,7 +139,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
       final ids = store.linkedTeacherIds(t.id);
       final payouts = store.teacherPayouts.where((p) => ids.contains(p.teacherId)).toList();
       final mine = all.where((e) => ids.contains(e.teacherId)).toList();
-      final entry = mine.where((e) => e.month == m).firstOrNull;
+      final entry = monthEntryOf(mine, t.id, m);
       final terms = termsFor(t, m);
       final calc = computePayroll(
         teacher: t,
@@ -143,30 +173,44 @@ class _PayrollScreenState extends State<PayrollScreen> {
             : const [],
         advanceBalance: advanceBalance(payouts, mine, m),
       );
-      final salaries = payouts.where((p) => (p.payoutType.isEmpty || p.payoutType == 'salary') && payoutMonthOf(p) == m).toList();
-      if (salaries.length > 1) calc.warnings.insert(0, 'صُرف راتب الشهر ${salaries.length} مرات: احذف الزائد');
-      final linked = entry != null && entry.payoutId.isNotEmpty
-          ? payouts.where((p) => p.id == entry.payoutId).firstOrNull
-          : null;
-      final legacy = linked == null ? salaries.firstOrNull : null;
-      // مصروف بسنده، أو مسوّى بلا سند حين أكلت السلفة الراتب كله
-      final settledZero = entry != null && entry.hasSnapshot && entry.payoutId.isEmpty && (entry.paid ?? -1) == 0;
-      final status = (linked != null || settledZero) && (entry?.hasSnapshot ?? false)
-          ? 'paid'
-          : (legacy != null ? 'legacy' : 'open');
+      // دفعات راتب الشهر: سند واحد كان هو الراتب كله، والآن يُصرف على دفعات من حسابات مختلفة
+      final payments = salaryPaymentsOf(payouts, m);
+      final state = salaryMonthState(entry, payments);
+      final status = state.status;
+      // سندان لراتب واحد قبل الكشف المفصّل خطأ؛ دفعات الكشف ليست كذلك
+      if (status == 'legacy' && payments.length > 1) {
+        calc.warnings.insert(0, 'صُرف راتب الشهر ${payments.length} مرات: احذف السند الزائد من المصروفات');
+      }
+      final payout = (entry != null && entry.payoutId.isNotEmpty ? payments.where((p) => p.id == entry.payoutId).firstOrNull : null) ??
+          payments.lastOrNull;
       final amount = switch (status) {
         'paid' => entry?.paid ?? 0.0,
-        'legacy' => legacy!.amount,
+        'legacy' => state.paid,
         _ => calc.payable,
       };
+      final remaining = status == 'open' || status == 'partial' ? math.max(0.0, (calc.payable - state.paid).roundToDouble()) : 0.0;
+      if (status == 'partial' && state.paid > calc.payable + 0.5) {
+        calc.warnings.add('صُرف ${trimNum(state.paid.roundToDouble())} وصار الصافي ${trimNum(calc.payable.roundToDouble())} بعد التعديل');
+      }
       final cols = switch (status) {
         'paid' => snapshotColumns(entry?.snapshot, entry?.adjustments ?? const []),
         'legacy' => PayrollColumns(due: amount, extra: 0, absence: 0, cuts: 0),
         _ => payrollColumns(calc),
       };
-      out.add(_Row(teacher: t, calc: calc, entry: entry, status: status, payout: linked ?? legacy, amount: amount, cols: cols));
+      out.add(_Row(
+        teacher: t,
+        calc: calc,
+        entry: entry,
+        status: status,
+        payout: payout,
+        amount: amount,
+        cols: cols,
+        payments: payments,
+        paid: state.paid,
+        remaining: remaining,
+      ));
     }
-    bool hasPay(_Row r) => r.done || r.calc.gross > 0 || r.calc.advanceBalance > 0;
+    bool hasPay(_Row r) => r.status != 'open' || r.calc.gross > 0 || r.calc.advanceBalance > 0;
     setState(() {
       failed = false;
       rows = [...out.where(hasPay), ...out.where((r) => !hasPay(r))];
@@ -320,111 +364,335 @@ class _PayrollScreenState extends State<PayrollScreen> {
     }
   }
 
+  /// صرف الراتب أو دفعة منه — `PayrollPayModal`.
+  ///
+  /// موظف واحد: المبلغ (الباقي افتراضياً، وأقل منه دفعة يبقى بعدها الباقي مفتوحاً)، والتاريخ،
+  /// ومن حساب المدرسة، وإلى حساب الموظف (حساباته التي استلم عليها من قبل مقترحة).
+  /// عدة موظفين: باقي كلٍّ منهم من حساب واحد.
   Future<void> _pay(List<_Row> list) async {
     final store = this.store;
+    final single = list.length == 1 ? list.first : null;
     var date = DateTime.now();
     final methods = store.activePaymentMethods;
     var method = methods.where((m) => m.isDefault).firstOrNull?.id ?? methods.firstOrNull?.id ?? 'cash';
-    final total = list.fold<double>(0, (n, r) => n + r.amount);
+    final total = list.fold<double>(0, (n, r) => n + r.remaining);
+    final accounts = single == null
+        ? const <String>[]
+        : receivingAccounts([
+            for (final p in store.teacherPayouts)
+              if (store.linkedTeacherIds(single.teacher.id).contains(p.teacherId)) p,
+          ]);
+    final amountCtl = TextEditingController(text: single == null ? '' : trimNum(single.remaining));
+    final toCtl = TextEditingController(text: accounts.firstOrNull ?? cashTo);
+    // باقٍ صفر: سلفة أكلت الراتب، أو دفعات غطّت صافياً نقص بعدها: يُسوّى الشهر بلا سند
+    final settleOnly = single != null && single.remaining == 0;
+    double entered() => ((numOrNull(amountCtl.text) ?? 0) * 100).round() / 100;
+    const label = TextStyle(fontSize: 11.5, color: AppColors.muted);
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 16, 14 + MediaQuery.paddingOf(ctx).bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('صرف رواتب ${monthLabel(month)}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.heading)),
-              const SizedBox(height: 4),
-              Text('${list.length} موظف · ${money(total)}', style: const TextStyle(fontSize: 12.5)),
-              const SizedBox(height: 10),
-              const Text('تاريخ الصرف', style: TextStyle(fontSize: 11.5, color: AppColors.muted)),
-              GhostButton(
-                label: isoDate(date),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: date,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(DateTime.now().year + 1),
-                  );
-                  if (picked != null) setSheet(() => date = picked);
-                },
+        builder: (ctx, setSheet) {
+          final amount = single == null ? total : entered();
+          final partial = single != null && amount > 0 && amount < single.remaining;
+          final tooMuch = single != null && amount > single.remaining;
+          final invalid = single != null && !settleOnly && (!(amount > 0) || tooMuch);
+          final action = settleOnly ? 'إغلاق الشهر' : (partial ? 'صرف دفعة ${money(amount)}' : 'صرف ${money(amount)}');
+          final suggestions = {...accounts, cashTo}.toList();
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, 14 + MediaQuery.viewInsetsOf(ctx).bottom + MediaQuery.paddingOf(ctx).bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    single != null ? 'راتب ${single.teacher.name} · ${monthLabel(month)}' : 'صرف رواتب ${monthLabel(month)}',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.heading),
+                  ),
+                  const SizedBox(height: 4),
+                  if (single != null)
+                    Text(
+                      'الصافي ${money(single.calc.payable.roundToDouble())}'
+                      '${single.paid > 0 ? ' · صُرف ${money(single.paid.roundToDouble())} · الباقي ${money(single.remaining)}' : ''}',
+                      style: const TextStyle(fontSize: 12.5),
+                    )
+                  else
+                    Text(
+                      '${list.length} موظف · ${money(total)}${list.any((r) => r.paid > 0) ? ' (باقي رواتبهم بعد ما صُرف من دفعات)' : ''}',
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  const SizedBox(height: 10),
+                  if (settleOnly)
+                    Text(
+                      single.paid > 0
+                          ? 'ما صُرف غطّى الصافي: يُغلق الشهر بلا سند جديد.'
+                          : 'السلفة غطّت الراتب كله: يُغلق الشهر بلا سند، ويُقتطع من رصيدها.',
+                      style: label,
+                    )
+                  else ...[
+                    if (single != null) ...[
+                      TextField(
+                        controller: amountCtl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setSheet(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: 'المبلغ',
+                          helperMaxLines: 2,
+                          helperText: tooMuch ? null : 'أقل من الباقي = دفعة، ويبقى الباقي مفتوحاً لدفعة أخرى من أي حساب',
+                          errorText: tooMuch ? 'أكثر من الباقي (${money(single.remaining)})' : null,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    const Text('تاريخ الصرف', style: label),
+                    GhostButton(
+                      label: isoDate(date),
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: date,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(DateTime.now().year + 1),
+                        );
+                        if (picked != null) setSheet(() => date = picked);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('من حساب', style: label),
+                    AppDropdown<String>(
+                      value: method,
+                      items: methodDropdownItems(methods),
+                      onChanged: (v) => setSheet(() => method = v ?? method),
+                    ),
+                    if (single != null) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: toCtl,
+                        onChanged: (_) => setSheet(() {}),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'إلى (حساب الموظف)',
+                          hintText: 'بنك فلسطين، محفظة، نقداً…',
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final a in suggestions)
+                            ChoiceChip(
+                              label: Text(a, style: const TextStyle(fontSize: 12)),
+                              selected: toCtl.text.trim() == a,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) => setSheet(() => toCtl.text = a),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 14),
+                  PrimaryButton(label: action, expand: true, onPressed: invalid ? null : () => Navigator.pop(ctx, true)),
+                ],
               ),
-              const SizedBox(height: 8),
-              const Text('من حساب', style: TextStyle(fontSize: 11.5, color: AppColors.muted)),
-              AppDropdown<String>(
-                value: method,
-                items: methodDropdownItems(methods),
-                onChanged: (v) => setSheet(() => method = v ?? method),
-              ),
-              const SizedBox(height: 14),
-              PrimaryButton(label: 'صرف ${money(total)}', expand: true, onPressed: () => Navigator.pop(ctx, true)),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
+    final amount = single == null ? total : (settleOnly ? 0.0 : entered());
+    final paidTo = single == null ? '' : toCtl.text.trim();
+    amountCtl.dispose();
+    toCtl.dispose();
     if (ok != true || !mounted) return;
     setState(() => busy = true);
     try {
-      final payDay = isoDate(date);
-      store.assertOpenDate(['$month-01', payDay], 'رواتب ${monthLabel(month)}');
-      var paid = 0;
-      for (final r in list) {
-        final ids = store.linkedTeacherIds(r.teacher.id);
-        if (alreadyPaid(
-          store.teacherPayouts.where((p) => ids.contains(p.teacherId)).toList(),
-          entries.where((e) => ids.contains(e.teacherId)).toList(),
-          month,
-        )) {
-          continue;
-        }
-        // السلفة أكلت الراتب كله: يُسوّى الشهر بلا سند (لا نقد يخرج)، ويُقتطع من رصيدها
-        if (!(r.amount > 0)) {
-          if (!(r.calc.advance > 0)) continue;
-          await PayrollEntries.markPaid(
-            tenantId: store.tenantId ?? '',
-            teacherId: r.teacher.id,
-            month: month,
-            payoutId: '',
-            snapshot: r.calc.snapshot(0),
-            advanceRecovered: r.calc.advance,
-          );
-          paid++;
-          continue;
-        }
-        final payout = store.addTeacherPayout(
-          teacherId: r.teacher.id,
-          amount: r.amount,
-          paymentDate: payDay,
-          payoutType: 'salary',
-          periodStart: '$month-01',
-          periodEnd: monthEnd(month),
-          method: method,
-          notes: 'راتب ${monthLabel(month)}',
-        );
-        await PayrollEntries.markPaid(
-          tenantId: store.tenantId ?? '',
-          teacherId: r.teacher.id,
-          month: month,
-          payoutId: payout.id,
-          snapshot: r.calc.snapshot(r.amount),
-          advanceRecovered: r.calc.advance,
-        );
-        paid++;
-      }
+      final paid = await _payRows(list, single == null ? null : amount, date: isoDate(date), method: method, paidTo: paidTo);
       if (mounted) {
-        showAppSnack(context, paid < list.length ? 'صُرف $paid، و${list.length - paid} مصروف من قبل' : 'صُرف $paid راتب');
+        if (single != null) {
+          final partial = amount > 0 && amount < single.remaining;
+          showAppSnack(
+            context,
+            paid == 0
+                ? 'مصروف من قبل'
+                : partial
+                    ? 'صُرفت دفعة ${money(amount)} لـ ${single.teacher.name}، والباقي ${money(single.remaining - amount)}'
+                    : 'صُرف راتب ${single.teacher.name}',
+          );
+        } else {
+          showAppSnack(context, paid < list.length ? 'صُرف $paid، و${list.length - paid} مصروف من قبل' : 'صُرف $paid راتب');
+        }
       }
       await _load();
     } catch (e) {
       if (mounted) showAppSnack(context, userMessage(e, 'تعذّر الصرف'), error: true);
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  /// صرف رواتب الشهر أو دفعة منها — `PayrollService.pay`: سند لكل موظف بمبلغ هذه الدفعة، من حساب
+  /// المدرسة إلى حساب الموظف. الشهر يبقى دفعات جارية بباقيه حتى تبلغ دفعاته الصافي، فيُثبَّت الحساب
+  /// كما صُرف ومقتطع السلفة في سطره. `single`: مبلغ الموظف الواحد؛ بلا: باقي كل موظف.
+  ///
+  /// مبلغ صفر: يُسوّى الشهر بلا سند جديد، إن أكلت السلفة الراتب كله أو غطّت الدفعات الصافي.
+  Future<int> _payRows(List<_Row> list, double? single, {required String date, required String method, required String paidTo}) async {
+    final store = this.store;
+    final tenantId = store.tenantId ?? '';
+    // شهر من سنة مغلقة لا يُصرف ولا يُسوّى، ولا يُكتب سند في سنة مغلقة
+    store.assertOpenDate(['$month-01', date], 'رواتب ${monthLabel(month)}');
+    var paid = 0;
+    for (final r in list) {
+      // الحالة من جديد لا من الشاشة: نقرتان أو شاشة قديمة لا تصرفان مرتين
+      final ids = store.linkedTeacherIds(r.teacher.id);
+      final payments = salaryPaymentsOf([for (final p in store.teacherPayouts) if (ids.contains(p.teacherId)) p], month);
+      final entry = monthEntryOf([for (final e in entries) if (ids.contains(e.teacherId)) e], r.teacher.id, month);
+      final state = salaryMonthState(entry, payments);
+      if (state.status == 'paid' || state.status == 'legacy') continue;
+      final payable = math.max(0.0, r.calc.payable.roundToDouble());
+      final remaining = math.max(0.0, payable - state.paid);
+      final want = single ?? r.remaining;
+
+      if (!(want > 0)) {
+        // دفعات غطّت الصافي (نقص بعدها بغياب أو خصم): يُثبَّت الشهر بما صُرف
+        if (state.status == 'partial' && remaining == 0) {
+          await PayrollEntries.markPaid(
+            tenantId: tenantId,
+            teacherId: r.teacher.id,
+            month: month,
+            payoutId: entry?.payoutId ?? '',
+            snapshot: r.calc.snapshot(state.paid),
+            advanceRecovered: r.calc.advance,
+          );
+          paid++;
+          continue;
+        }
+        // السلفة أكلت الراتب كله: يُسوّى الشهر بلا سند (لا نقد يخرج)، ويُقتطع من رصيدها
+        if (state.status != 'open' || payable > 0 || !(r.calc.advance > 0)) continue;
+        await PayrollEntries.markPaid(
+          tenantId: tenantId,
+          teacherId: r.teacher.id,
+          month: month,
+          payoutId: '',
+          snapshot: r.calc.snapshot(0),
+          advanceRecovered: r.calc.advance,
+        );
+        paid++;
+        continue;
+      }
+
+      final amount = (want * 100).round() / 100;
+      if (amount > remaining + 0.5) {
+        throw StoreException('${r.teacher.name}: المبلغ ${trimNum(amount)} أكثر من الباقي من راتبه (${trimNum(remaining)})');
+      }
+      final total = state.paid + amount;
+      final payout = store.addTeacherPayout(
+        teacherId: r.teacher.id,
+        amount: amount,
+        paymentDate: date,
+        payoutType: 'salary',
+        periodStart: '$month-01',
+        periodEnd: monthEnd(month),
+        method: method,
+        paidTo: paidTo,
+        notes: paymentNote(monthLabel(month), payments.length + 1, paidTo),
+      );
+      // اكتمل الصافي: يُثبَّت الشهر. وإلا يبقى دفعات جارية بآخر دفعة، والحساب حيّ لباقيه
+      if (total + 0.5 >= payable) {
+        await PayrollEntries.markPaid(
+          tenantId: tenantId,
+          teacherId: r.teacher.id,
+          month: month,
+          payoutId: payout.id,
+          snapshot: r.calc.snapshot(total),
+          advanceRecovered: r.calc.advance,
+        );
+      } else {
+        final id = payrollEntryId(r.teacher.id, month);
+        await PayrollEntries.saveEntry(
+          tenantId: tenantId,
+          teacherId: r.teacher.id,
+          month: month,
+          patch: {'payout_id': payout.id},
+          isNew: !entries.any((e) => e.id == id),
+        );
+      }
+      paid++;
+    }
+    return paid;
+  }
+
+  /// دفعات راتب الشهر لموظف — `PayrollPaymentsModal`: كل دفعة بتاريخها ومبلغها ومن أي حساب
+  /// للمدرسة وإلى أي حساب له، وسندها. والباقي إن لم يكتمل، مع «دفعة جديدة».
+  Future<void> _payments(_Row r) async {
+    final store = this.store;
+    final open = r.status == 'partial' || r.status == 'open';
+    String dmy(String d) => d.padRight(10).substring(0, 10).trim().split('-').reversed.join('/');
+    final next = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 14, 16, 14 + MediaQuery.paddingOf(ctx).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('دفعات راتب ${r.teacher.name} · ${monthLabel(month)}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.heading)),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final (i, p) in r.payments.indexed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 13,
+                        backgroundColor: AppColors.sunken,
+                        child: Text('${i + 1}', style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+                      ),
+                      title: Text(money(p.amount), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.heading)),
+                      subtitle: Text(
+                        '${dmy(p.paymentDate)} · من ${store.paymentMethodLabel(p.method)}${p.paidTo.isEmpty ? '' : ' · إلى ${p.paidTo}'}',
+                        style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                      ),
+                      trailing: TextButton(onPressed: () => Navigator.pop(ctx, p.id), child: const Text('السند')),
+                    ),
+                ],
+              ),
+            ),
+            Divider(height: 16, color: AppColors.line),
+            Text(
+              'المصروف ${money(r.paid.roundToDouble())}'
+              '${open ? ' · الصافي ${money(r.calc.payable.roundToDouble())} · الباقي ${money(r.remaining)}' : ''}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            if (open) ...[
+              const SizedBox(height: 12),
+              PrimaryButton(
+                label: r.remaining > 0 ? 'دفعة جديدة (الباقي ${money(r.remaining)})' : 'إغلاق الشهر',
+                expand: true,
+                onPressed: busy ? null : () => Navigator.pop(ctx, '+pay'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (next == null || !mounted) return;
+    if (next == '+pay') {
+      await _pay([r]);
+      return;
+    }
+    final payout = r.payments.where((p) => p.id == next).firstOrNull;
+    if (payout != null) {
+      await ExpenseVoucher.open(context, ExpenseVoucher.fromPayout(payout, fallbackName: r.teacher.name));
+      if (mounted) await _load();
     }
   }
 
@@ -603,7 +871,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
 
   Future<void> _export(bool excel) async {
     final store = this.store;
-    final list = (rows ?? const <_Row>[]).where((r) => r.amount > 0 || r.done).toList();
+    final list = (rows ?? const <_Row>[]).where((r) => r.amount > 0 || r.status != 'open').toList();
     const headers = ['الموظف', 'الراتب', 'غياب', 'سلفة', 'خصم', 'إضافة', 'الصافي', 'الحالة'];
     final table = [
       for (final r in list)
@@ -615,7 +883,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
           '${r.cuts.other}',
           '${r.amounts.extra}',
           '${r.amounts.net}',
-          r.done ? (r.payout == null ? 'صُرف' : 'صُرف ${r.payout!.paymentDate.padRight(10).substring(0, 10).trim().split('-').reversed.join('/')}') : 'لم يُصرف',
+          r.statusText,
         ],
     ];
     final title = 'كشف رواتب ${monthLabel(month)}';
@@ -705,7 +973,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
 
     Widget status;
     if (r.done) {
-      status = _chip('صُرف', AppColors.success);
+      status = _chip(r.payments.length > 1 ? 'صُرف (${r.payments.length})' : 'صُرف', AppColors.success);
+    } else if (r.partial) {
+      status = _chip(r.remaining > 0 ? 'باقي ${trimNum(r.remaining)}' : 'دفعات', _partialTone);
     } else if (noPay) {
       status = _chip('حدد الأجر', AppColors.danger);
     } else {
@@ -876,7 +1146,29 @@ class _PayrollScreenState extends State<PayrollScreen> {
               ),
             ),
           ],
-          if (r.done && r.payout != null)
+          // دفعات الشهر: المصروف منها والباقي، وكل دفعة بسندها
+          if (r.partial || r.payments.length > 1)
+            InkWell(
+              onTap: () => _payments(r),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(color: AppColors.sunken, border: Border(top: BorderSide(color: AppColors.line))),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.receipt_long_outlined, size: 16, color: AppColors.heading),
+                    const SizedBox(width: 6),
+                    Text(
+                      r.partial
+                          ? 'صُرف ${trimNum(r.paid.roundToDouble())} على ${r.payments.length == 1 ? 'دفعة' : '${r.payments.length} دفعات'} · باقي ${trimNum(r.remaining)}'
+                          : 'الدفعات (${r.payments.length})',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.heading),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (r.done && r.payout != null && r.payments.length <= 1)
             InkWell(
               onTap: () => ExpenseVoucher.open(context, ExpenseVoucher.fromPayout(r.payout!, fallbackName: r.teacher.name)),
               child: Container(
@@ -899,7 +1191,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 11),
                 decoration: BoxDecoration(color: AppColors.navy.withValues(alpha: 0.06), border: Border(top: BorderSide(color: AppColors.line))),
                 child: Center(
-                  child: Text('صرف الراتب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                  child: Text(
+                    !r.partial ? 'صرف الراتب' : (r.remaining > 0 ? 'دفعة جديدة' : 'إغلاق الشهر'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.navy),
+                  ),
                 ),
               ),
             ),
@@ -960,8 +1255,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
     final today = isoDate(DateTime.now());
     final workDays = payrollWorkDays(month, settings.weekend, calendar).length;
     final total = (list ?? const <_Row>[]).fold<double>(0, (n, r) => n + r.amount);
-    final paid = (list ?? const <_Row>[]).where((r) => r.done).fold<double>(0, (n, r) => n + r.amount);
-    final remaining = open.fold<double>(0, (n, r) => n + r.amount);
+    // المصروف: المكتمل بصافيه، والدفعات الجارية بما صُرف منها
+    final paid = (list ?? const <_Row>[]).fold<double>(0, (n, r) => n + (r.done ? r.amount : r.paid));
+    final remaining = open.fold<double>(0, (n, r) => n + r.remaining);
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(

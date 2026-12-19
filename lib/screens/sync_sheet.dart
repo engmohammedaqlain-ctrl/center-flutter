@@ -490,7 +490,7 @@ class _SyncConfirmState extends State<_SyncConfirm> {
       return;
     }
 
-    final res = _push ? await widget.store.sync.push() : await widget.store.sync.pull();
+    final res = _push ? await widget.store.sync.push() : await widget.store.sync.pull(forceHeal: true);
     if (!mounted) return;
 
     setState(() {

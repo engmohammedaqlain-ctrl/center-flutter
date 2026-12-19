@@ -62,7 +62,7 @@ void main() {
       expect(roleLabel('admin'), 'مدير');
       expect(roleLabel('accountant'), 'محاسب');
       expect(roleLabel('receptionist'), 'سكرتير');
-      expect(roleList, hasLength(3));
+      expect(roleList, hasLength(4));
     });
   });
 
@@ -210,6 +210,48 @@ void main() {
       await s.setDeviceIdentity(clerk, '');
       expect(s.mySections, isEmpty);
       expect(s.canOpenSection('students'), isFalse);
+    });
+  });
+
+  group('دور «مرشد»', () {
+    test('الطلاب والصفوف والحضور والعلامات رصداً، بلا مالية ولا تعديل العلامات ولا إعدادات', () {
+      expect(normalizeRole('counselor'), 'counselor');
+      expect(roleLabel('counselor'), 'مرشد');
+      expect(roleList, hasLength(4));
+      for (final s in ['students', 'classes', 'attendance', 'evaluations']) {
+        expect(roleCanAccess('counselor', s), isTrue, reason: s);
+      }
+      for (final s in ['finance', 'finance.collect', 'finance.expenses', 'evaluations.edit', 'moodle', 'settings', 'settings.users', 'settings.backup', 'attendance.staff']) {
+        expect(roleCanAccess('counselor', s), isFalse, reason: s);
+      }
+    });
+
+    test('حساب مرشد بلا قائمة خاصة يأخذ قالبه، ولا يرث المالية', () {
+      expect(effectiveSections(null, 'counselor'), ['students', 'classes', 'attendance', 'evaluations']);
+      expect(effectiveSections(const ['students', 'evaluations'], 'counselor'), ['students', 'evaluations']);
+    });
+  });
+
+  group('حضور وغياب الموظفين والإجازات', () {
+    test('فرع من الحضور، للمدير، وليس في قالب السكرتير', () {
+      expect(sectionDef('attendance.staff')?.parent, 'attendance');
+      expect(roleCanAccess('admin', 'attendance.staff'), isTrue);
+      expect(roleCanAccess('receptionist', 'attendance.staff'), isFalse);
+      expect(roleCanAccess('accountant', 'attendance.staff'), isFalse);
+    });
+
+    test('يبقى في القائمة المحفوظة من الويب ولا يُسقط بتعديلها من الجوال', () {
+      // كان الجوال يسقطه تبويباً مجهولاً، فيفقده الحساب أول ما تُعدَّل صلاحياته من الجوال
+      final stored = ['students', 'attendance', 'attendance.staff', accessFormatMarker, timetableFormatMarker];
+      expect(effectiveSections(stored, 'receptionist'), contains('attendance.staff'));
+      final edited = toggleSection(effectiveSections(stored, 'receptionist'), 'students');
+      expect(serializeSections(edited), contains('attendance.staff'));
+    });
+
+    test('منحه يمنح الحضور، وإخفاء الحضور يخفيه', () {
+      expect(toggleSection(const ['students'], 'attendance.staff'), ['students', 'attendance', 'attendance.staff']);
+      expect(toggleSection(const ['students', 'attendance', 'attendance.staff'], 'attendance'), ['students']);
+      expect(normalizeSections(const ['attendance.staff']), ['attendance', 'attendance.staff']);
     });
   });
 }

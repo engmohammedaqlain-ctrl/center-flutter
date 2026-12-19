@@ -33,6 +33,7 @@ import 'realtime.dart';
 import 'school_brand.dart';
 import 'supabase.dart';
 import 'perf_log.dart';
+import 'subject_order.dart';
 import 'sync.dart';
 import 'tenant_service.dart';
 import 'user_message.dart';
@@ -3018,6 +3019,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     String periodEnd = '',
     String method = 'cash',
     String notes = '',
+    String paidTo = '',
   }) {
     requireSection('finance.expenses');
     if (teacherId.trim().isEmpty) throw StoreException('اختر المعلم المستفيد');
@@ -3040,6 +3042,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       paidByName: receiptReceiver,
       method: method,
       notes: notes.trim(),
+      paidTo: paidTo.trim(),
       syncStatus: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -3273,7 +3276,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     };
     final merged = AppSettings.fromMap(mergedMap);
     await db.setSetting(institutionSettingsKey, jsonEncode(merged.toMap()));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'settings'});
     notifyListeners();
     unawaited(_mergeCloudSettingsInBackground());
   }
@@ -3286,7 +3289,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     final merged = <String, dynamic>{...cloud, ...local};
     if (jsonEncode(merged) == jsonEncode(local)) return;
     await db.setSetting(institutionSettingsKey, jsonEncode(AppSettings.fromMap(merged).toMap()));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'settings'});
     notifyListeners();
   }
 
@@ -3320,7 +3323,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   /// كتابة إعداد منشأة داخل الكائن المتزامن — المقابل لـ `syncInstitutionSetting`.
   Future<void> _syncInstitutionSetting(String key, Object? value) async {
     await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, key: value}));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'colors'});
   }
 
   /// عنوان قسط رسم الحجز — معرّف في `balance.dart` مع ترتيب السداد الذي يقدّمه.
@@ -3721,7 +3724,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     await db.setSetting(customPaymentMethodsKey, encoded);
     // ومعها نسخة في ألوان المنشأة كي تصل بقية الأجهزة، كما تفعل النسخة المكتبية
     await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, customPaymentMethodsColorKey: jsonDecode(encoded)}));
-    _persistInstitutionRow();
+    _persistInstitutionRow(changed: const {'colors'});
     notifyListeners();
   }
 
@@ -4165,13 +4168,25 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       await db.setSetting(institutionColorsKey, jsonEncode({..._storedColorsMap, ...colors.toMap()}));
     }
     applyBrandColors();
-    _persistInstitutionRow(clearLogo: clearLogo);
+    _persistInstitutionRow(
+      clearLogo: clearLogo,
+      changed: {
+        if (name != null) 'institution_name',
+        if (logo != null) 'logo',
+        if (colors != null) 'colors',
+      },
+    );
     notifyListeners();
   }
 
   /// حفظ هوية المنشأة في جدول `institution_settings` لتصل كل الأجهزة.
   /// حفظها محلياً وحده كان يعني أن الشعار لا يظهر على جهاز الاستقبال أبداً.
-  void _persistInstitutionRow({bool clearLogo = false}) {
+  ///
+  /// `changed`: أجزاء السجل التي غيّرها هذا الجهاز (`institution_name`، `logo`، `colors`،
+  /// `settings`)، وهي وحدها تُرفع — `identityPatch`. السجل واحد يجمع الاسم والشعار والألوان
+  /// والإعدادات: رفعه كاملاً عند تعديل إعداد واحد كان يعيد اسماً غيّره المطور ولم يُسحب بعد
+  /// على هذا الجهاز (مدرسة المستر 11/2026).
+  void _persistInstitutionRow({bool clearLogo = false, required Set<String> changed}) {
     final tid = tenantId;
     if (tid == null) return;
     final stored = _storedColorsMap;
@@ -4234,7 +4249,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     };
     if (i >= 0) {
       bucket[i] = row;
-      _queue('institution_settings', tid, 'UPDATE', row);
+      if (changed.isEmpty) return;
+      _queue('institution_settings', tid, 'UPDATE', institutionPatch(row, changed));
     } else {
       bucket.add(row);
       _queue('institution_settings', tid, 'INSERT', row);
@@ -4435,6 +4451,22 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     } else {
       s.portalCode = newDistinctPortalCode(s.parentPortalCode);
     }
+    s.updatedAt = _nowIso();
+    s.syncStatus = 'pending';
+    queuePendingSync(pendingSyncs, tableName: 'students', recordId: s.id, action: 'UPDATE', payload: s.toCloud());
+    markRecord('students', s.id);
+    markDirty(_pendingTable);
+    notifyListeners();
+  }
+
+  /// استثناء الطالب من حجب غير المسدد (العلامات والمودل) — `handleHoldExempt`: قرار مالي، فلمن
+  /// يملك الخصم والإعفاء.
+  void setUnpaidHoldExempt(String studentId, bool exempt) {
+    requireFinanceAction('finance.discount');
+    final s = studentById(studentId);
+    if (s == null) throw StoreException('الطالب غير موجود');
+    if (s.unpaidHoldExempt == exempt) return;
+    s.unpaidHoldExempt = exempt;
     s.updatedAt = _nowIso();
     s.syncStatus = 'pending';
     queuePendingSync(pendingSyncs, tableName: 'students', recordId: s.id, action: 'UPDATE', payload: s.toCloud());
@@ -8889,13 +8921,44 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     if (i >= 0) {
       s.createdAt = subjects[i].createdAt;
       if (s.academicYearId.isEmpty) s.academicYearId = subjects[i].academicYearId;
+      // تعديل المادة لا يمسّ مكانها في ترتيب المدرسة
+      s.orderIndex ??= subjects[i].orderIndex;
       subjects[i] = s;
       _queue('subjects', s.id, 'UPDATE', s.toCloud());
     } else {
       s.createdAt = _nowIso();
+      // رتّبت المدرسة موادها: الجديدة آخرها، وإلا تأخذ مكانها المتعارف من اسمها
+      final indexes = [for (final x in subjectsInViewedYear) ?x.orderIndex];
+      s.orderIndex ??= indexes.isEmpty ? null : indexes.reduce(math.max) + 1;
       subjects.add(s);
       _queue('subjects', s.id, 'INSERT', s.toCloud());
     }
+  }
+
+  /// مواد العام المعروض بترتيب المدرسة: نفسه في الشهادة والبوابة ودفتر العلامات — `sortSubjects`.
+  List<SubjectItem> get orderedSubjects => sortSubjects(subjectsInViewedYear, (s) => s.name, (s) => s.orderIndex);
+
+  /// تقديم المادة ([step] −1) أو تأخيرها (+1) — `handleMove`: يُكتب ترتيب القائمة كلها كما تُعرض،
+  /// فيثبت في كل مكان.
+  void moveSubject(String id, int step) {
+    requireSection('settings');
+    final list = orderedSubjects;
+    final index = list.indexWhere((s) => s.id == id);
+    final target = index + step;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    final moved = list[index];
+    list[index] = list[target];
+    list[target] = moved;
+    final now = _nowIso();
+    for (final (i, s) in list.indexed) {
+      if (s.orderIndex == i) continue;
+      s.orderIndex = i;
+      s.updatedAt = now;
+      s.syncStatus = 'pending';
+      _queue('subjects', s.id, 'UPDATE', s.toCloud());
+    }
+    markDirty('subjects');
+    notifyListeners();
   }
 
   /// حذف مادة بعد فكّ مجموعاتها منها — مطابق لـ `SettingsService.deleteSubject`.
