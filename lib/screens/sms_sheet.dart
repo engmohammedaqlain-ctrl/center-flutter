@@ -290,7 +290,7 @@ class _SmsSheetState extends State<_SmsSheet> {
       title: 'إرسال SMS',
       message: 'إرسال ${messages.length} رسالة'
           '${totalParts > messages.length ? ' ($totalParts من رصيد الشريحة)' : ''}؟'
-          '${over ? '\nأكثر من الباقي بالرصيد (${bundle?.remaining})' : ''}',
+          '${over ? '\nأكثر من الباقي بالرصيد (${bundle.remaining})' : ''}',
       confirmLabel: 'إرسال',
       confirmColor: AdminNoon.ink,
     );

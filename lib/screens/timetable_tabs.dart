@@ -270,7 +270,7 @@ class GridTab extends StatelessWidget {
 
 /// خانة رقم تُحفظ عند مغادرتها.
 class _NumBox extends StatefulWidget {
-  const _NumBox({super.key, required this.value, required this.onSave, this.enabled = true, this.width = 58});
+  const _NumBox({super.key, required this.value, required this.onSave, this.enabled = true});
 
   final int value;
   final ValueChanged<int> onSave;
