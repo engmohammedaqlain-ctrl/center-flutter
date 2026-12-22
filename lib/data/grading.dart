@@ -473,6 +473,7 @@ double? computeYearAverage(TermGrade term1, TermGrade term2, {String mode = 'ave
 /// ملخص علامات طالب في مادة واحدة — مطابق لـ `subjectGradeSummaries` في الويب.
 class SubjectGradeSummary {
   const SubjectGradeSummary({
+    this.excludeFromAverage = false,
     required this.subjectId,
     required this.subjectName,
     required this.term1,
@@ -483,6 +484,7 @@ class SubjectGradeSummary {
 
   final String subjectId;
   final String subjectName;
+  final bool excludeFromAverage;
   final TermGrade term1;
   final TermGrade term2;
   final double fullMark;
@@ -500,6 +502,7 @@ List<SubjectGradeSummary> subjectGradeSummaries(
   Iterable<Evaluation> evaluations,
   GradingScheme scheme,
   String Function(String subjectId) subjectNameOf, {
+  bool Function(String subjectId)? excludeFromAverage,
   GradingSettings? grading,
   String gradeLevel = '',
 }) {
@@ -524,6 +527,7 @@ List<SubjectGradeSummary> subjectGradeSummaries(
         return SubjectGradeSummary(
           subjectId: entry.key,
           subjectName: subjectNameOf(entry.key),
+          excludeFromAverage: excludeFromAverage?.call(entry.key) ?? false,
           term1: term1,
           term2: term2,
           fullMark: fullMark,

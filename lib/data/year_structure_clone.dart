@@ -51,6 +51,7 @@ Future<YearStructureCloneResult> cloneYearStructure(
       code: old.code,
       gradeLevel: old.gradeLevel,
       gradeLevels: [...old.gradeLevels],
+      excludeFromAverage: old.excludeFromAverage,
       description: old.description,
       academicYearId: toYearId,
       syncStatus: 'pending',

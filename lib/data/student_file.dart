@@ -106,9 +106,10 @@ Future<Uint8List?> buildStudentFile(AppStore store, Student student) async {
     (id) => store.subjects.where((s) => s.id == id).firstOrNull?.name ?? 'مادة',
     year: year,
     subjectOrder: (id) => store.subjectById(id)?.orderIndex,
+    excludeFromAverage: (id) => store.subjectById(id)?.excludeFromAverage ?? false,
   );
   double? resultOf(SubjectGradeSummary r) => r.yearGrade?.percent ?? r.term2.currentAverage ?? r.term1.currentAverage;
-  final results = [for (final r in rows) if (resultOf(r) case final v?) v];
+  final results = [for (final r in rows.where((r) => !r.excludeFromAverage)) if (resultOf(r) case final v?) v];
   final overall = results.isEmpty ? null : results.reduce((a, b) => a + b) / results.length;
 
   // المالية
@@ -177,7 +178,7 @@ Future<Uint8List?> buildStudentFile(AppStore store, Student student) async {
           rows: [
             for (final r in rows)
               [
-                r.subjectName,
+                r.excludeFromAverage ? '${r.subjectName} (خارج المعدل)' : r.subjectName,
                 _pct(r.term1.currentAverage),
                 _pct(r.term2.currentAverage),
                 _pct(resultOf(r)),

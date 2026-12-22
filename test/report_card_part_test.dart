@@ -1,5 +1,6 @@
 import 'package:center_mobile/data/grading.dart';
 import 'package:center_mobile/data/report_cards.dart';
+import 'package:center_mobile/data/reports_data.dart' show studentAverage;
 import 'package:center_mobile/models/models.dart';
 import 'package:flutter_test/flutter_test.dart' hide Evaluation;
 
@@ -32,6 +33,32 @@ const ReportCardPart mid = (term2: false, name: 'نصفي');
 const ReportCardPart monthly = (term2: false, name: 'شهري 1');
 
 void main() {
+  test('تبقى العلامة المستثناة ظاهرة ولا تدخل في المعدل أو الترتيب', () {
+    final subject = SubjectItem.fromCloud({'id': 'extra', 'name': 'القرآن'});
+    expect(subject.excludeFromAverage, isFalse);
+    subject.excludeFromAverage = true;
+    expect(SubjectItem.fromCloud(subject.toCloud()).excludeFromAverage, isTrue);
+    final rows = buildReportCardRows([
+      for (final id in ['math', 'extra'])
+        for (final comp in ['q', 'm1', 'f'])
+          Evaluation(id: '$id-$comp', studentId: 's', title: '', score: id == 'math' ? 80 : 10,
+              maxScore: 100, term: 'term_1', componentId: comp, subjectId: id),
+    ], const GradingSettings(scheme: scheme), '', (id) => id, excludeFromAverage: (id) => id == subject.id);
+    ReportCardStudent card(String id, List<SubjectGradeSummary> list) =>
+        ReportCardStudent(id: id, studentName: id, gradeLevel: '', section: '', rows: list, homeroomName: '');
+    final student = card('a', rows);
+    final extra = rows.singleWhere((r) => r.excludeFromAverage);
+    expect(reportPartCell(extra, mid).pct, 10);
+    expect(reportCardAverage(student, ReportCardTerms.term1), 80);
+    expect(reportCardAverage(student, ReportCardTerms.both), 80);
+    expect(reportCardAverage(student, ReportCardTerms.term1, part: mid), 80);
+    expect(studentAverage(student, 'term_1'), 80);
+    final only = card('b', [extra]);
+    expect(reportCardAverage(only, ReportCardTerms.term1), isNull);
+    expect(studentAverage(only, 'year'), isNull);
+    expect(reportClassRanks([student, only], ReportCardTerms.term1), {'a': 1});
+  });
+
   test('العلامة من وزن المكوّن: نصفي 30/40 بوزن 20 = 15 من 20', () {
     expect(reportPartCell(row([(component: 'q', score: 30, max: 40)]), mid), (text: '15', max: 20.0, pct: 75.0));
   });

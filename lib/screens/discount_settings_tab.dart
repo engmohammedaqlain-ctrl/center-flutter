@@ -178,7 +178,7 @@ class _DiscountSettingsTabState extends State<DiscountSettingsTab> {
         const Padding(
           padding: EdgeInsets.only(bottom: 10),
           child: Text(
-            'تُقترح هذه الخصومات في نموذج تسجيل الطالب الجديد، ولا تُطبَّق على من سُجّل من قبل.',
+            'نقترح أعلى خصم مستحق عند تسجيل طالب جديد. لا تُجمع الخصومات ولا تتغير رسوم المسجلين سابقًا.',
             style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.5),
           ),
         ),
@@ -192,7 +192,7 @@ class _DiscountSettingsTabState extends State<DiscountSettingsTab> {
           tiers: d.sibling,
           minHint: 'الترتيب',
           description: 'يُقترح للطالب الذي له إخوة مسجلون: نسبة على قسطه بحسب ترتيبه بين إخوته.',
-          minLabel: 'من الأخ رقم',
+          minLabel: 'من الابن رقم',
           newTier: DiscountTier(
             min: (d.sibling.isEmpty ? 1 : (double.tryParse(d.sibling.last.min.text) ?? 1)) + 1,
             percent: 10,
@@ -208,7 +208,7 @@ class _DiscountSettingsTabState extends State<DiscountSettingsTab> {
           tiers: d.merit,
           minHint: 'المعدل',
           description: 'يُقترح للطالب المتفوق بحسب معدله في السنة الماضية.',
-          minLabel: 'معدل',
+          minLabel: 'من معدل',
           newTier: const DiscountTier(min: 95, percent: 15),
         ),
         AppCard(

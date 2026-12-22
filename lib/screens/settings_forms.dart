@@ -552,6 +552,7 @@ class _SubjectFormScreenState extends State<SubjectFormScreen> {
     for (final g in (widget.subject?.gradeLevels ?? const <String>[]))
       if (g.trim().isNotEmpty && g.trim() != generalGradeLabel) g.trim(),
   ];
+  late bool excludeFromAverage = widget.subject?.excludeFromAverage ?? false;
   bool _seededGrades = false;
   final errors = FieldErrors();
 
@@ -595,6 +596,7 @@ class _SubjectFormScreenState extends State<SubjectFormScreen> {
           code: code.text.trim(),
           gradeLevel: grades.isEmpty ? generalGradeLabel : grades.first,
           gradeLevels: grades,
+          excludeFromAverage: excludeFromAverage,
           description: description.text.trim(),
         ),
       );
@@ -694,6 +696,14 @@ class _SubjectFormScreenState extends State<SubjectFormScreen> {
               ],
             ),
             _gap,
+            CheckboxListTile(
+              value: excludeFromAverage,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('استثناء المادة من المعدل'),
+              subtitle: const Text('تظهر علامتها في الشهادة دون أن تؤثر على المعدل أو الترتيب.'),
+              onChanged: (v) => setState(() => excludeFromAverage = v ?? false),
+            ),
             const FieldLabel('وصف أو ملاحظات'),
             TextField(
               controller: description,

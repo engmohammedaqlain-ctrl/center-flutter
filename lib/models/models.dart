@@ -1165,6 +1165,7 @@ class SubjectItem {
     required this.code,
     this.gradeLevel = 'عام / كل المراحل',
     List<String>? gradeLevels,
+    this.excludeFromAverage = false,
     this.description = '',
     this.orderIndex,
     this.academicYearId = '',
@@ -1182,6 +1183,7 @@ class SubjectItem {
 
   /// المراحل التي تُدرَّس فيها المادة؛ فارغة = كل المراحل.
   List<String> gradeLevels;
+  bool excludeFromAverage;
   String description;
 
   /// ترتيب المدرسة للمادة؛ الفارغ = الترتيب المتعارف من اسمها (`compareSubjects`).
@@ -1209,6 +1211,7 @@ class SubjectItem {
       'code': code,
       'grade_level': unique.isEmpty ? 'عام / كل المراحل' : unique.first,
       'grade_levels': unique,
+      'exclude_from_average': excludeFromAverage,
       'description': description,
       'order_index': orderIndex,
       'academic_year_id': academicYearId.isEmpty ? null : academicYearId,
@@ -1236,6 +1239,7 @@ class SubjectItem {
       code: '${m['code'] ?? ''}',
       gradeLevel: grades.isEmpty ? 'عام / كل المراحل' : grades.first,
       gradeLevels: grades,
+      excludeFromAverage: m['exclude_from_average'] == true,
       description: '${m['description'] ?? ''}',
       orderIndex: (m['order_index'] as num?)?.toInt(),
       academicYearId: '${m['academic_year_id'] ?? ''}',

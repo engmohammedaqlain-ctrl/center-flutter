@@ -512,7 +512,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                 FieldPair(
                   start: [
                     FieldLabel(
-                      'المبلغ المقبوض (شيكل)',
+                      canDiscount && hasDiscount ? 'المبلغ قبل الخصم (شيكل)' : 'المبلغ المقبوض (شيكل)',
                       key: errors.key('amount'),
                       requiredField: true,
                     ),
@@ -783,7 +783,7 @@ class _PaymentFormScreenState extends State<PaymentFormScreen> {
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        '${money(typed)} − ${money(_discountOf(typed))} = المقبوض نقداً ${money(typed - _discountOf(typed))}',
+                        '${money(typed)} − ${money(_discountOf(typed))} = المبلغ المستلم ${money(typed - _discountOf(typed))}',
                         style: const TextStyle(
                           color: AppColors.muted,
                           fontSize: 11.5,

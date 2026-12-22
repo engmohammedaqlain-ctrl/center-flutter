@@ -639,6 +639,7 @@ class StudentPortalData {
     this.gradesHeld = false,
     this.moodleHeld = false,
     this.subjectOrder = const {},
+    this.excludedSubjectIds = const {},
   });
 
   final Student student;
@@ -648,6 +649,7 @@ class StudentPortalData {
 
   /// ترتيب المدرسة لموادها باسم المادة (`order_index`) — كما في الشهادة.
   final Map<String, int?> subjectOrder;
+  final Set<String> excludedSubjectIds;
 
   /// المدرسة تحجب العلامات حتى تسديد المستحقات (`portal_grades_held`)، فتُعرض جملة بدلها.
   final bool gradesHeld;
@@ -1442,7 +1444,7 @@ class PortalService {
       supabaseSelect('groups', filters: tenant),
       // أسماء المعلمين عبر portal_teachers (RLS للطالب) — جدول teachers محجوب عنه
       supabaseSelect('portal_teachers', filters: tenant, columns: 'id,name'),
-      supabaseSelect('subjects', filters: tenant, columns: 'id,name,order_index'),
+      supabaseSelect('subjects', filters: tenant, columns: 'id,name,order_index,exclude_from_average'),
       supabaseSelect('rooms', filters: tenant, columns: 'id,name'),
       supabaseSelect('installments', filters: byStudent),
       supabaseSelect('payments', filters: byStudent),
@@ -1592,6 +1594,10 @@ class PortalService {
       evaluations: evaluations,
       gradesHeld: gradesHeld,
       moodleHeld: raw['moodle_held'] == true,
+      excludedSubjectIds: {
+        for (final s in at('subjects'))
+          if (s['exclude_from_average'] == true) '${s['id']}',
+      },
       subjectOrder: {
         for (final s in at('subjects'))
           if ('${s['name'] ?? ''}'.trim().isNotEmpty) '${s['name']}'.trim(): (s['order_index'] as num?)?.toInt(),
