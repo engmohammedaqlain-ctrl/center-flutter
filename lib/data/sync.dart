@@ -2128,7 +2128,6 @@ class SyncService {
         table: cloud,
         done: 0,
         phase: PullProgressPhase.fetching,
-        records: expectedFetchRows,
       );
     }
 
@@ -2137,13 +2136,13 @@ class SyncService {
 
     int fetchPercent() {
       if (expectedFetchRows > 0) {
-        // 3–48٪ بنسبة ما نُزِّل من المتوقع
+        // 3–70٪ بنسبة ما نُزِّل من المتوقع: التنزيل قرابة ثلثي الوقت على جهاز حقيقي
         final ratio = (fetchedRowsSoFar / expectedFetchRows).clamp(0.0, 1.0);
-        return (3 + ratio * 45).floor().clamp(3, 48);
+        return (3 + ratio * 67).floor().clamp(3, 70);
       }
       // سحب تزايدي بلا عدّ: تقدّم بعدد الجداول
       if (tables.isEmpty) return 3;
-      return (3 + (fetchedCount / tables.length) * 45).floor().clamp(3, 48);
+      return (3 + (fetchedCount / tables.length) * 67).floor().clamp(3, 70);
     }
 
     void onFetchRows(String cloud, int n) {
@@ -2206,11 +2205,11 @@ class SyncService {
       final tableRows = f.rows?.length ?? 0;
 
       int applyPercent() {
-        // التطبيق 48–95٪ بوزن السجلات الفعلي
+        // التطبيق 70–95٪ بوزن السجلات الفعلي
         if (totalRows > 0) {
-          return (48 + (rowsApplied / rowDenom) * 47).floor().clamp(48, 95);
+          return (70 + (rowsApplied / rowDenom) * 25).floor().clamp(70, 95);
         }
-        return (48 + (applied / tables.length) * 47).floor().clamp(48, 95);
+        return (70 + (applied / tables.length) * 25).floor().clamp(70, 95);
       }
 
       // انقطاعٌ في منتصف الجدول: يُسجَّل عطلاً ويُطبَّق ما وصل (أقدم السجلات بالختم)
