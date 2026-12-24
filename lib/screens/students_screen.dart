@@ -144,7 +144,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   /// ضغطة واحدة من البانر: تأكيد كل المنتظرين بلا دخول وضع التحديد.
   Future<void> _confirmAllPending(AppStore store) async {
-    final pending = store.studentsInViewedYear
+    final pending = store.studentsInDivision
         .where((s) => s.status == 'pending')
         .toList();
     if (pending.isEmpty) return;
@@ -190,7 +190,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
           return NoAccess(section: 'students', roleName: store.roleName);
         }
         final q = _query.trim().toLowerCase();
-        final yearStudents = store.studentsInViewedYear;
+        // القسم المعروض: طلاب شعبه وحدهم (بلا قسم = الكل)
+        final yearStudents = store.studentsInDivision;
         final buckets = store.installmentBuckets;
         final pendingCount = yearStudents.where((s) => s.status == 'pending').length;
         final pendingMode = statusFilter == 'pending';
@@ -240,7 +241,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
         // مراحل الإعدادات + أي مرحلة لطلاب العام غير موجودة في القائمة (محذوفة/قديمة)
         final gradeFilterOptions = <String, String>{
           '': 'كل المراحل',
-          for (final g in store.gradeOptions) g: g,
+          // مراحل القسم المعروض: ما فيها شعبة له
+          for (final g in store.gradeOptions)
+            if (store.divisionGrades == null || store.divisionGrades!.contains(g.trim())) g: g,
         };
         for (final s in yearStudents) {
           final g = s.gradeLevel.trim();
@@ -528,7 +531,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
     var draftSection = section;
     var draftStatus = statusFilter;
     var draftCustom = customPlanOnly;
-    final yearStudents = StoreScope.of(context).studentsInViewedYear;
+    final yearStudents = StoreScope.of(context).studentsInDivision;
     await showNoonSheet<void>(
       context,
       title: 'تصفية القائمة',

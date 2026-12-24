@@ -176,6 +176,36 @@ DashboardStats buildDashboard({
 /// [buildDashboard] نفسها مقطّعةً: تُفسح للرسم كل بضع ملّي ثوانٍ فلا تتجمّد الرئيسية
 /// ولا تتقطع دوّارتها على جوال قديم. القوائم تُنسخ أولاً: المزامنة قد تضيف إليها
 /// صفوفاً أثناء الإفساح، والمرور على قائمة تتغير يُسقط الحساب.
+/// اللوحة بقسم معروض — `buildDivisionDashboard`: أرقام الطلاب والحضور والشعب من [own] (طلاب القسم
+/// وشعبه)، والمالية (المستحق قريباً، التحصيل، المتأخر، المدينون، المصروفات) من [full] للمدرسة كلها.
+DashboardStats withSchoolFinance(DashboardStats own, DashboardStats full) => DashboardStats(
+      activeStudents: own.activeStudents,
+      newThisMonth: own.newThisMonth,
+      holiday: own.holiday,
+      today: own.today,
+      unmarkedToday: own.unmarkedToday,
+      absentToday: own.absentToday,
+      roomsMarked: own.roomsMarked,
+      roomsTotal: own.roomsTotal,
+      dueSoonAmount: full.dueSoonAmount,
+      unmarkedRooms: own.unmarkedRooms,
+      chronic: own.chronic,
+      collectedMonth: full.collectedMonth,
+      overdueTotal: full.overdueTotal,
+      longOverdue: full.longOverdue,
+      debtors: full.debtors,
+      upcoming: own.upcoming,
+      range: own.range,
+      collectedRange: full.collectedRange,
+      previous: own.previous,
+      collectedPrevious: full.collectedPrevious,
+      trend: own.trend,
+      collectedTrend: full.collectedTrend,
+      expenseTrend: full.expenseTrend,
+      enrollTrend: own.enrollTrend,
+      byGrade: own.byGrade,
+    );
+
 Future<DashboardStats> buildDashboardAsync({
   required String today,
   required List<Student> students,

@@ -54,7 +54,8 @@ List<SectionGroup> groupBySection(AppStore store, {String grade = '', bool activ
 
 /// الصفوف كما في الإعدادات، لاختيار «الصف» في التقارير.
 List<String> reportGrades(AppStore store) {
-  final set = {for (final r in store.roomsInViewedYear) if (r.gradeLevel.trim().isNotEmpty) r.gradeLevel.trim()};
+  // القسم المعروض: صفوفه وحدها
+  final set = {for (final r in store.roomsInDivision) if (r.gradeLevel.trim().isNotEmpty) r.gradeLevel.trim()};
   final order = store.gradeOptions;
   int rank(String g) {
     final i = order.indexWhere((x) => isSameGrade(x, g));

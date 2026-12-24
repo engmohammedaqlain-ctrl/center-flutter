@@ -184,7 +184,8 @@ bool reportHasTerm2(List<ReportCardStudent> cards) =>
         () => s.section.trim().isEmpty ? null : rooms.where((r) => studentBelongsToRoom(s, r)).firstOrNull,
       );
 
-  final inScope = store.studentsInViewedYear.where((s) {
+  // الشعبة تُطلب بعينها؛ الصف كله يُحصر بطلاب القسم المعروض
+  final inScope = (room != null ? store.studentsInViewedYear : store.studentsInDivision).where((s) {
     if (s.status == 'withdrawn' || s.status == 'archived') return false;
     if (room != null) return roomOf(s)?.id == room.id;
     return gradeLevel.isNotEmpty && s.gradeLevel.trim().isNotEmpty && isSameGrade(s.gradeLevel, gradeLevel);

@@ -315,7 +315,8 @@ Iterable<void> _completionSteps(
     return;
   }
   final deadlines = store.settings.followup.gradeDeadlines;
-  final rooms = store.roomsInViewedYear;
+  // شعب القسم المعروض وحدها (للعرض): طالب القسم الآخر لا يطابق شعبة هنا، فلا تُحسب علاماته
+  final rooms = store.roomsInDivision;
   // الشعبة ذات المرحلة لا يطابقها إلا طالب من مرحلتها (شرطٌ في كل فروع
   // studentBelongsToRoom)، فلا تُفحص شعب المراحل الأخرى — والأولى المطابقة هي نفسها
   final roomGrades = [for (final r in rooms) normalizeAcademicText(r.gradeLevel)];

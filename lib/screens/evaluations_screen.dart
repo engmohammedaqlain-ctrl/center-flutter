@@ -124,7 +124,8 @@ class _EvaluationsScreenState extends State<EvaluationsScreen> {
   /// درجاته فيها. الجدول العريض لا يُقرأ على شاشة هاتف.
   Widget _weightedBody(AppStore store) {
     final q = search.text.trim().toLowerCase();
-    final rooms = store.roomsInViewedYear;
+    // القسم المعروض: شعبه وحدها
+    final rooms = store.roomsInDivision;
     // الصفوف بترتيب الإعدادات، ثم ما في السجلات وليس فيها
     final options = store.gradeOptions;
     int gradeRank(String g) {
@@ -135,8 +136,10 @@ class _EvaluationsScreenState extends State<EvaluationsScreen> {
     final grades = <String>{
       for (final r in rooms)
         if (r.gradeLevel.trim().isNotEmpty) r.gradeLevel.trim(),
-      for (final s in store.studentsInViewedYear)
-        if (s.gradeLevel.trim().isNotEmpty) s.gradeLevel.trim(),
+      // قسم معروض: مراحل شعبه وحدها، لا مراحل طلاب الأقسام الأخرى
+      if (store.activeDivisionId == null)
+        for (final s in store.studentsInViewedYear)
+          if (s.gradeLevel.trim().isNotEmpty) s.gradeLevel.trim(),
     }.toList()
       ..sort((a, b) {
         final byRank = gradeRank(a).compareTo(gradeRank(b));
@@ -759,7 +762,7 @@ class _MonthlyGradesPanelState extends State<_MonthlyGradesPanel> {
     return Builder(
       builder: (context) {
         final rules = store.gradingForViewedYear.monthlyDiscountRules;
-        final rooms = [...store.roomsInViewedYear]
+        final rooms = [...store.roomsInDivision]
           ..sort((a, b) {
             final g = a.gradeLevel.compareTo(b.gradeLevel);
             return g != 0 ? g : a.name.compareTo(b.name);

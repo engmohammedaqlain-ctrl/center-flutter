@@ -1,6 +1,7 @@
 import '../widgets/empty_note.dart';
 import 'package:flutter/material.dart';
 
+import '../data/divisions.dart';
 import '../data/school_calendar.dart';
 import '../data/store.dart';
 import '../models/models.dart';
@@ -31,6 +32,17 @@ class AttendanceScreen extends StatefulWidget {
 }
 
 /// رصد حضور صف من صفحته: الشاشة نفسها والصف مختار، فلا يُعاد اختياره يدوياً.
+/// أسبوع الشعبة بعطلة قسمها — `getSchoolWeekDates(offset, weekendFor(division))`: أيام القسم
+/// الإضافية تسقط، والشعبة بلا قسم (أو الميزة مطفأة) أسبوعها كما هو.
+List<SchoolDay> divisionWeek(AppStore store, Classroom? room, List<SchoolDay> week) {
+  final id = room?.divisionId ?? '';
+  if (id.isEmpty || !store.divisionsEnabled) return week;
+  final division = store.divisions.where((d) => d.id == id).firstOrNull;
+  if (division == null) return week;
+  final extra = extraWeekend(division, store.settings.weekend);
+  return extra.isEmpty ? week : week.where((d) => !extra.contains(d.date.weekday % 7)).toList();
+}
+
 Future<void> openClassAttendance(BuildContext context, {required Classroom room}) {
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -163,19 +175,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           return NoAccess(section: 'attendance', roleName: store.roleName);
         }
 
-        final week = AppStore.schoolWeek(weekOffset);
+        final schoolWeek = AppStore.schoolWeek(weekOffset);
         final canEdit = store.can('attendance');
 
         // المرحلة ثم الشعبة
-        final grades = store.roomsInViewedYear.map((r) => r.gradeLevel).where((g) => g.trim().isNotEmpty).toSet().toList();
+        // القسم المعروض: شعبه وحدها
+        final grades = store.roomsInDivision.map((r) => r.gradeLevel).where((g) => g.trim().isNotEmpty).toSet().toList();
         final currentGrade =
             grade != null && grades.contains(grade) ? grade : (grades.isNotEmpty ? grades.first : null);
-        final owners = store.roomsInViewedYear.where((r) => currentGrade == null || r.gradeLevel == currentGrade).toList();
+        final owners = store.roomsInDivision.where((r) => currentGrade == null || r.gradeLevel == currentGrade).toList();
 
         final ownerIds = owners.map((r) => r.id).toList();
         final currentOwner =
             (ownerId != null && ownerIds.contains(ownerId)) ? ownerId! : (ownerIds.isNotEmpty ? ownerIds.first : '');
         final room = store.roomById(currentOwner);
+        // أيام الأسبوع بعطلة قسم الشعبة: أيامه الإضافية تسقط (بلا قسم = الأسبوع كما هو)
+        final week = divisionWeek(store, room, schoolWeek);
 
         final list = room == null
             ? <Student>[]
@@ -519,7 +534,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       context,
       title: 'اختر الصف',
       body: (ctx, setSheet) {
-        final rooms = store.roomsInViewedYear.where((r) => g == null || r.gradeLevel == g).toList();
+        final rooms = store.roomsInDivision.where((r) => g == null || r.gradeLevel == g).toList();
         return [
           if (grades.isNotEmpty)
             NoonSegment<String>(

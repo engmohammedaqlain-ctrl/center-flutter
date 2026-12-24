@@ -81,8 +81,8 @@ class _EvaluationFormScreenState extends State<EvaluationFormScreen> {
 
   /// شعب الصف المختار.
   List<Classroom> get _rooms => grade.isEmpty
-      ? widget.store.roomsInViewedYear
-      : widget.store.roomsInViewedYear.where((r) => isSameGrade(r.gradeLevel, grade)).toList();
+      ? widget.store.roomsInDivision
+      : widget.store.roomsInDivision.where((r) => isSameGrade(r.gradeLevel, grade)).toList();
 
   /// مجموعات الصف والشعبة المختارين — منها تُشتق المواد المتاحة.
   List<Group> get _scopeGroups => widget.store.groupsInViewedYear.where((g) {
@@ -346,7 +346,7 @@ class _EvaluationFormScreenState extends State<EvaluationFormScreen> {
                     errorText: errors['grade'],
                     items: [
                       for (final g in {
-                        for (final r in store.roomsInViewedYear)
+                        for (final r in store.roomsInDivision)
                           if (r.gradeLevel.trim().isNotEmpty) r.gradeLevel.trim(),
                       }.toList()
                         ..sort())

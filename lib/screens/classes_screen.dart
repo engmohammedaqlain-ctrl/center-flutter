@@ -66,13 +66,15 @@ class _ClassesScreenState extends State<ClassesScreen> {
           }
 
           final canEdit = store.can('classes');
-          final tiers = {for (final r in store.roomsInViewedYear) r.id: classTier(store, r)};
-          int countOf(String id) => id == 'all' ? store.roomsInViewedYear.length : tiers.values.where((t) => t == id).length;
+          // القسم المعروض: شعبه وحدها، والمطابقة والطلاب على كل الشعب
+          final shownRooms = store.roomsInDivision;
+          final tiers = {for (final r in shownRooms) r.id: classTier(store, r)};
+          int countOf(String id) => id == 'all' ? shownRooms.length : tiers.values.where((t) => t == id).length;
           // رياض الأطفال تظهر حين يوجد لها صف فقط، كما في Center
           final tabs = _tierLabels.keys.where((id) => id == 'all' || countOf(id) > 0).toList();
           if (!tabs.contains(tier)) tier = 'all';
 
-          final rooms = store.roomsInViewedYear.where((r) => tier == 'all' || tiers[r.id] == tier).toList();
+          final rooms = shownRooms.where((r) => tier == 'all' || tiers[r.id] == tier).toList();
 
           // أقسام لكل مرحلة بترتيب الرسوم، والشعب داخلها أبجدياً
           final gradeOrder = store.gradeOptions;
@@ -99,7 +101,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
                 AdminHero(
                   icon: Icons.school_outlined,
                   label: 'الصفوف',
-                  value: '${store.roomsInViewedYear.length}',
+                  value: '${shownRooms.length}',
                   unit: 'شعبة',
                   chips: [
                     '${rooms.fold<int>(0, (n, r) => n + store.studentsOf(r).length)} طالب',

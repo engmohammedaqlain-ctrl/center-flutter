@@ -1,8 +1,11 @@
+import 'package:center_mobile/data/dashboard_stats.dart';
 import 'package:center_mobile/data/demo_data.dart';
 import 'package:center_mobile/data/divisions.dart';
 import 'package:center_mobile/data/features.dart';
+import 'package:center_mobile/data/school_calendar.dart';
 import 'package:center_mobile/data/store.dart';
 import 'package:center_mobile/models/models.dart';
+import 'package:center_mobile/screens/attendance_screen.dart' show divisionWeek;
 import 'package:flutter_test/flutter_test.dart';
 
 /// منقول من `divisionScope.test.ts` و`divisionViews.test.ts` و`cashBox.test.ts` و`divisions.test.ts`
@@ -165,6 +168,41 @@ void main() {
       s.setActiveDivision(null);
       final e2 = s.addExpense(category: 'قرطاسية', description: 'ورق', amount: 20, expenseDate: '2026-10-02', method: 'cash');
       expect(s.expenses.firstWhere((x) => x.id == e2.id).divisionId, '');
+    });
+
+    test('الحضور: أسبوع الشعبة بلا أيام عطلة قسمها، والشعبة بلا قسم أسبوعها كما هو', () async {
+      final s = store();
+      s.currentTenant!.features = {'divisions': true};
+      await s.saveDivisionEdit((l) => addDivision(l, 'إناث', id: 'div_g'));
+      await s.saveDivisionEdit((l) => setDivisionWeekend(l, 'div_g', [4], s.settings.weekend)); // الخميس
+      final week = AppStore.schoolWeek();
+      final girlsRoom = room('rg', 'ب', 'السابع', 'div_g');
+      final days = divisionWeek(s, girlsRoom, week);
+      expect(days.length, week.length - 1);
+      expect(days.any((d) => d.date.weekday == DateTime.thursday), isFalse);
+      expect(identical(divisionWeek(s, room('rx', 'ج', 'السابع'), week), week), isTrue);
+      s.currentTenant!.features = {};
+      expect(identical(divisionWeek(s, girlsRoom, week), week), isTrue);
+    });
+
+    test('اللوحة بقسم: أرقام الطلاب للقسم والمالية للمدرسة', () {
+      final s = store();
+      DashboardStats build(List<Student> students) => buildDashboard(
+            today: '2026-10-05',
+            students: students,
+            rooms: s.roomsInViewedYear,
+            sessions: const [],
+            attendance: const [],
+            installments: s.installments,
+            payments: s.payments,
+            calendar: const [],
+          );
+      final full = build(s.students);
+      final own = build(s.students.take(1).toList());
+      final merged = withSchoolFinance(own, full);
+      expect(merged.activeStudents, own.activeStudents);
+      expect(merged.overdueTotal, full.overdueTotal);
+      expect(merged.debtors, full.debtors);
     });
   });
 }

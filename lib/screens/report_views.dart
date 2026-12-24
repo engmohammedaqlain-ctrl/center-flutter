@@ -328,7 +328,8 @@ Widget _scopePick(
   bool rooms = true,
 }) {
   final current = sectionId.isNotEmpty ? 's:$sectionId' : (view == 'students' ? 'st:$grade' : (grade.isEmpty ? '' : 'g:$grade'));
-  final all = store.roomsInViewedYear;
+  // القسم المعروض: صفوفه وشعبه وحدها في النطاق
+  final all = store.roomsInDivision;
   final options = <String, String>{
     '': 'كل المدرسة',
     if (current == 'st:') 'st:': 'طلاب المدرسة',

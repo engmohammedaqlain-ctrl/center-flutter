@@ -3959,10 +3959,15 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     final year = viewedAcademicYear;
     final rows = evaluations.where((e) =>
         year == null || year.startsOn.isEmpty || (e.evaluationDate.compareTo(year.startsOn) >= 0 && (year.endsOn.isEmpty || e.evaluationDate.compareTo(year.endsOn) <= 0)));
-    return pendingTests(
+    final tests = pendingTests(
       rows.map((e) => (groupId: e.groupId, subjectId: e.subjectId, teacherId: e.teacherId, title: e.title, date: e.evaluationDate)),
       settings.gradesApproved,
     );
+    // اختبارات مجموعات القسم المعروض (المشتركة بين قسمين في الاثنين)؛ بلا قسم كلها — `inActiveDivision`
+    final division = activeDivisionId;
+    if (division == null || tests.isEmpty) return tests;
+    final ids = {for (final g in scopeGroups(groups, roomsInViewedYear, division)) g.id};
+    return [for (final t in tests) if (ids.contains(t.groupId)) t];
   }
 
   /// وصف الاختبار في السجل: «اختبار قصير (1) · الرياضيات · الخامس / أ · 21/9».

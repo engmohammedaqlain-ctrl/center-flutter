@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/academic_matching.dart';
+import '../data/divisions.dart';
 import '../data/grade_publish.dart';
 import '../data/store.dart';
 import '../models/models.dart';
@@ -106,6 +107,9 @@ class _PublishSheetState extends State<_PublishSheet> {
     if (ok && all && mounted) Navigator.pop(context);
   }
 
+  /// النشر بالمادة والصف لا بالقسم: بلا صف يشمل كل الأقسام، فيُذكر في التأكيد.
+  String _allDivisions(AppStore store) => store.activeDivisionId != null && grade.isEmpty ? ' لكل الأقسام' : '';
+
   Future<void> _byDate(AppStore store) async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -115,7 +119,9 @@ class _PublishSheetState extends State<_PublishSheet> {
       lastDate: DateTime(now.year + 1),
       helpText: 'ما رُصد حتى هذا اليوم',
     );
-    if (picked != null) await _publish(store, isoDate(picked));
+    if (picked == null) return;
+    final all = _allDivisions(store);
+    await _publish(store, isoDate(picked), confirm: all.isEmpty ? null : 'نشر ما رُصد حتى ${_dmy(isoDate(picked))}$all؟');
   }
 
   @override
@@ -128,8 +134,9 @@ class _PublishSheetState extends State<_PublishSheet> {
         final scoped = s.gradesPublishedScoped;
         final subjects = store.orderedSubjects;
         final options = store.gradeOptions;
+        // صفوف القسم المعروض في الاختيار؛ النشر نفسه بالمادة والصف كما هو
         final grades = {
-          for (final st in store.students)
+          for (final st in store.divisionsEnabled ? scopeStudents(store.students, store.roomsInViewedYear, store.activeDivisionId) : store.students)
             if (st.gradeLevel.trim().isNotEmpty) st.gradeLevel.trim(),
         }.toList()
           ..sort((a, b) {
@@ -195,7 +202,7 @@ class _PublishSheetState extends State<_PublishSheet> {
                 onPressed: () => _publish(
                   store,
                   isoDate(DateTime.now()),
-                  confirm: 'نشر $pending علامة${scopeText.isNotEmpty ? ' ($scopeText)' : ''} للأهل والطلاب؟',
+                  confirm: 'نشر $pending علامة${scopeText.isNotEmpty ? ' ($scopeText)' : ''}${_allDivisions(store)} للأهل والطلاب؟',
                 ),
               ),
             const SizedBox(height: 6),

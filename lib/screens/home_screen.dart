@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/dashboard_stats.dart';
+import '../data/divisions.dart';
 import '../data/perf_log.dart';
 import '../data/sliced_work.dart';
 import '../data/followup.dart';
@@ -367,6 +368,9 @@ class _HomeState extends State<_Home> {
         identityHashCode(store.installments), store.installments.length,
         identityHashCode(store.payments), store.payments.length,
         store.viewedAcademicYearId,
+        // تبديل القسم يعيد الحساب كتبديل العام
+        store.activeDivisionId,
+        store.isFeatureOn('divisions.cash_box'),
         store.deviceUser?.id,
         isoDate(DateTime.now()),
       ]);
@@ -461,20 +465,46 @@ class _HomeState extends State<_Home> {
         final p = period;
         final g = grade;
         PerfLog.mark('بدء حساب الرئيسية');
-        final result = await buildDashboardAsync(
-          today: isoDate(DateTime.now()),
-          students: store.students,
-          rooms: store.roomsInViewedYear,
-          sessions: store.sessions,
-          attendance: store.attendance,
-          installments: store.installments,
-          payments: store.payments,
-          expenses: store.can('finance.expenses') ? store.expenses : const [],
-          calendar: store.settings.calendar,
-          days: int.parse(p),
-          grade: g,
-          chronicPercent: store.settings.followup.chronicPercent,
-        );
+        final expenses = store.can('finance.expenses') ? store.expenses : const <Expense>[];
+        Future<DashboardStats> build({
+          required List<Student> students,
+          required List<Classroom> rooms,
+          bool attendance = true,
+          bool finance = true,
+        }) {
+          // مالية لكل قسم: سندات طلاب القسم والمختوم به، وأقساط طلابه
+          final box = store.activeCashBox;
+          return buildDashboardAsync(
+            today: isoDate(DateTime.now()),
+            students: students,
+            rooms: rooms,
+            sessions: attendance ? store.sessions : const [],
+            attendance: attendance ? store.attendance : const [],
+            installments: finance ? boxInstallments(store.installments, box) : const [],
+            payments: finance ? boxPayments(store.payments, box) : const [],
+            expenses: finance ? boxExpenses(expenses, box) : const [],
+            calendar: store.settings.calendar,
+            days: int.parse(p),
+            grade: g,
+            chronicPercent: store.settings.followup.chronicPercent,
+          );
+        }
+
+        // القسم المعروض: أرقام الطلاب والحضور والشعب له، والمالية للمدرسة كلها (أو دفتر القسم)
+        // — `buildDivisionDashboard`. بلا قسم = اللوحة كما كانت.
+        final division = store.activeDivisionId;
+        final DashboardStats result;
+        if (division == null) {
+          result = await build(students: store.students, rooms: store.roomsInViewedYear);
+        } else {
+          final own = await build(
+            students: scopeStudents(store.students, store.roomsInViewedYear, division),
+            rooms: store.roomsInDivision,
+            finance: false,
+          );
+          final full = await build(students: store.students, rooms: store.roomsInViewedYear, attendance: false);
+          result = withSchoolFinance(own, full);
+        }
         if (!mounted || _store != store) return;
         if (p == period && g == grade) {
           setState(() => stats = result);
