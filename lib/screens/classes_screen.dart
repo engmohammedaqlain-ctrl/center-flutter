@@ -25,6 +25,7 @@ import 'report_cards_sheet.dart';
 import 'room_form_screen.dart';
 import 'schedule_file_box.dart';
 import 'student_detail_screen.dart';
+import 'students_export_actions.dart';
 import 'section_students_sheet.dart';
 
 /// الصفوف والشعب — المقابل لـ `pages/SchoolClasses.tsx`.
@@ -104,6 +105,15 @@ class _ClassesScreenState extends State<ClassesScreen> {
                     tier == 'all' ? '${orderedGrades.length} مرحلة' : '${rooms.length} في هذه المرحلة',
                   ],
                 ),
+                if (store.roomsInViewedYear.isNotEmpty)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.table_view_outlined, size: 18),
+                      label: const Text('بيانات طلاب المدرسة (Excel)'),
+                      onPressed: () => downloadSchoolStudents(context, store),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 // تمرير المراحل أفقياً ليس تمريراً للقائمة: لا يُخفي زر «صف جديد»
                 NotificationListener<ScrollNotification>(
@@ -774,6 +784,13 @@ Future<void> _showRoomActionsSheet(
             visualDensity: VisualDensity.compact,
             onTap: () => Navigator.pop(ctx, 'print'),
           ),
+          ListTile(
+            leading: Icon(Icons.table_view_outlined, color: AppColors.heading),
+            title: const Text('بيانات الطلاب (Excel)'),
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            onTap: () => Navigator.pop(ctx, 'excel'),
+          ),
           // الشهادات وكشف النتائج للنمط الموزون وحده: المعدل الشهري بلا فصول
           if (store.features.enableEvaluations && store.gradingForViewedYear.mode != 'monthly') ...[
             ListTile(
@@ -853,6 +870,8 @@ Future<void> _showRoomActionsSheet(
       openClassAttendance(context, room: room);
     case 'print':
       printClassRoster(context, store: store, room: room, students: students);
+    case 'excel':
+      await downloadSectionStudents(context, store, room, students);
     case 'codes':
       showClassPortalCodes(context, room: room, students: students);
     case 'report_cards':
