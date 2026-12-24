@@ -42,4 +42,19 @@ void main() {
     expect(s.can('finance.discount'), isFalse);
     expect(() => s.setUnpaidHoldExempt(s.students.first.id, true), throwsA(isA<StoreException>()));
   });
+
+  test('مهلة المودل: بلا قيمة 14، والمحفوظ بين 0 و90 (الويب 2.16.0)', () {
+    expect(const AppSettings().moodleHoldGraceDays, 14);
+    expect(const AppSettings(extra: {'moodle_hold_grace_days': 0}).moodleHoldGraceDays, 0);
+    expect(const AppSettings(extra: {'moodle_hold_grace_days': 30}).moodleHoldGraceDays, 30);
+    expect(const AppSettings(extra: {'moodle_hold_grace_days': 500}).moodleHoldGraceDays, 90);
+    expect(const AppSettings(extra: {'moodle_hold_grace_days': 'x'}).moodleHoldGraceDays, 14);
+    // الخانة: الفارغ لا يُحفظ (لا يعني حجباً فورياً)
+    expect(parseMoodleGraceDays(''), isNull);
+    expect(parseMoodleGraceDays('abc'), isNull);
+    expect(parseMoodleGraceDays('-3'), isNull);
+    expect(parseMoodleGraceDays('0'), 0);
+    expect(parseMoodleGraceDays('7.6'), 8);
+    expect(parseMoodleGraceDays('120'), 90);
+  });
 }

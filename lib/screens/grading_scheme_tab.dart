@@ -125,10 +125,22 @@ class _GradingSchemeTabState extends State<GradingSchemeTab> {
                   if (store.isFeatureOn('moodle') && store.isFeatureOn('portal.student.moodle'))
                     _Line(
                       label: 'حجب المودل عن غير المسدد',
-                      tooltip: 'من عليه قسط حلّ موعده ولم يُسدَّد لا يفتح المودل حتى يسدد',
+                      tooltip: 'من لم يسدد قسطاً يُحجب عنه المودل بعد المهلة من موعده حتى يسدد',
                       child: Switch.adaptive(
                         value: store.settings.moodleHideUnpaid,
                         onChanged: (v) => store.writeSettingsPatch({'moodle_hide_unpaid': v ? true : null}),
+                      ),
+                    ),
+                  if (store.isFeatureOn('moodle') && store.isFeatureOn('portal.student.moodle') && store.settings.moodleHideUnpaid)
+                    _Line(
+                      label: 'الحجب بعد',
+                      tooltip: 'أيام من موعد القسط قبل حجب المودل (0 = من يوم الموعد)',
+                      child: SizedBox(
+                        width: 84,
+                        child: _GraceDaysField(
+                          value: store.settings.moodleHoldGraceDays,
+                          onSave: (n) => store.writeSettingsPatch({'moodle_hold_grace_days': n}),
+                        ),
                       ),
                     ),
                   if (s.mode != 'monthly') ...[
@@ -408,6 +420,66 @@ class _Pick extends StatelessWidget {
 }
 
 /// حقل رقم: يكتب ما يُدخَل ولا يُعيد بناء نفسه فوق أصابع المستخدم.
+/// أيام مهلة المودل: تُحفظ عند الخروج من الخانة أو «تم»، لا مع كل حرف — `MoodleGraceDays`.
+class _GraceDaysField extends StatefulWidget {
+  const _GraceDaysField({required this.value, required this.onSave});
+
+  final int value;
+  final ValueChanged<int> onSave;
+
+  @override
+  State<_GraceDaysField> createState() => _GraceDaysFieldState();
+}
+
+class _GraceDaysFieldState extends State<_GraceDaysField> {
+  late final TextEditingController _c = TextEditingController(text: '${widget.value}');
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _commit();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _GraceDaysField old) {
+    super.didUpdateWidget(old);
+    if (!_focus.hasFocus && widget.value != old.value) _c.text = '${widget.value}';
+  }
+
+  void _commit() {
+    final n = parseMoodleGraceDays(_c.text);
+    if (n != null && n != widget.value) widget.onSave(n);
+    _c.text = '${n ?? widget.value}';
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _c,
+      focusNode: _focus,
+      keyboardType: TextInputType.number,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontFamily: AppText.family, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text),
+      decoration: const InputDecoration(
+        suffixText: 'يوم',
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      ),
+      onSubmitted: (_) => _focus.unfocus(),
+    );
+  }
+}
+
 class _NumberField extends StatefulWidget {
   const _NumberField({super.key, required this.value, required this.onChanged, this.hint, this.suffix});
 

@@ -36,6 +36,13 @@ extension GradePublishSettings on AppSettings {
   /// (`portal_moodle_held`، 20261203_moodle_hide_unpaid.sql).
   bool get moodleHideUnpaid => extra['moodle_hide_unpaid'] == true;
 
+  /// أيام المهلة من موعد القسط قبل حجب المودل — `moodle_hold_grace_days` (0 إلى 90، بلا قيمة = 14)،
+  /// مفروض في القاعدة (`portal_unpaid_held`، 20261209_moodle_hold_grace_setting.sql).
+  int get moodleHoldGraceDays {
+    final v = extra['moodle_hold_grace_days'];
+    return v is num && v >= 0 && v == v.roundToDouble() ? v.toInt().clamp(0, maxMoodleGraceDays) : defaultMoodleGraceDays;
+  }
+
   String get gradesPublishedUntil {
     final v = '${extra['grades_published_until'] ?? ''}';
     return _dateRe.hasMatch(v) ? v : '';
@@ -63,4 +70,15 @@ bool isGradePublished(String evaluationDate, AppSettings s, {String subjectId = 
   return s.gradesPublishedScoped.any(
     (p) => date.compareTo(p.until) <= 0 && (p.subjectId.isEmpty || p.subjectId == subjectId) && (p.grade.isEmpty || p.grade == g),
   );
+}
+
+const defaultMoodleGraceDays = 14;
+const maxMoodleGraceDays = 90;
+
+/// رقم المهلة كما كُتب في خانته: مقرّب ولا يتجاوز 90. الفارغ أو غير الرقم = `null` (لا يُحفظ):
+/// مسح الرقم أثناء الكتابة لا يعني صفراً، أي حجباً من يوم الموعد.
+int? parseMoodleGraceDays(String text) {
+  final n = num.tryParse(text.trim());
+  if (n == null || !n.isFinite || n < 0) return null;
+  return n.round().clamp(0, maxMoodleGraceDays);
 }
