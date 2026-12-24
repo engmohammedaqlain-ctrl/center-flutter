@@ -124,6 +124,47 @@ void main() {
     });
   });
 
+  group('مؤشر السحب', () {
+    const at = '2026-09-13T10:00:00Z';
+    const overlap = 'gt.2026-09-13T09:59:00.000Z';
+
+    test('ثبت بعد سحب لاحق: لا يعيد آخر دقيقة مع كل سحب', () async {
+      final store = _store();
+      final tenantId = store.currentTenant!.id;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(store.sync.columnsSignatureKey(tenantId), pullColumnsSignature);
+      await prefs.setString(store.sync.cursorKey(tenantId, 'students'), at);
+      await prefs.setString(store.sync.cursorKey(tenantId, deletesCursor), at);
+      var now = 0;
+      store.sync.clockMs = () => now;
+
+      Future<({String? rows, String? deletes})> pull() async {
+        final seen = <Uri>[];
+        await http.runWithClient(() => store.sync.pullFromCloud(tenantId), () => _cloud(seen: seen));
+        String? asked(String table, String column) => seen
+            .where((u) => u.pathSegments.last == table)
+            .map((u) => u.queryParameters[column])
+            .nonNulls
+            .firstOrNull;
+        return (rows: asked('students', 'server_updated_at'), deletes: asked('deleted_records', 'deleted_at'));
+      }
+
+      expect(await pull(), (rows: overlap, deletes: overlap));
+      now = 60 * 1000;
+      expect(await pull(), (rows: overlap, deletes: overlap));
+      now = 90 * 1000;
+      expect(await pull(), (rows: overlap, deletes: overlap), reason: 'قبل دقيقتين قد تكون كتابة معلّقة');
+      now = 180 * 1000;
+      expect(await pull(), (rows: overlap, deletes: overlap), reason: 'هذا السحب هو الذي يثبّته');
+      now = 360 * 1000;
+      expect(await pull(), (rows: 'gt.$at', deletes: 'gt.$at'));
+
+      // مؤشر تحرّك: يعود التراجع حتى يثبت من جديد
+      await prefs.setString(store.sync.cursorKey(tenantId, 'students'), '2026-09-13T12:00:00Z');
+      expect((await pull()).rows, 'gt.2026-09-13T11:59:00.000Z');
+    });
+  });
+
   test('طلبات الدفع ووسائله وسجل الشعب تبقى بعد إعادة فتح التطبيق', () async {
     final disk = FakeDisk();
     for (final t in ['payment_requests', 'payment_methods', 'student_sections']) {

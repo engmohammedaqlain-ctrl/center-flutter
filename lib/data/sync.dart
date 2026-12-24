@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
@@ -1206,6 +1207,10 @@ String describeSupabaseError(Object error, String tableName) {
 /// كُتب أثناء السحب السابق كان يُفوَّت إلى الأبد.
 const cursorOverlapMs = 60 * 1000;
 
+/// بعد هذه المدة من رؤية المؤشر أول مرة لا كتابة معلّقة بختم أقدم منه: سحبٌ ناجح
+/// بعدها يثبّته، فلا يُتراجع عنه ثانيةً ([SyncService._setCursor]).
+const cursorSettleMs = 2 * cursorOverlapMs;
+
 /// معرّفات الطلب الواحد عند الجلب بالمعرّفات، وما زاد عن الحد يُجلب صفحاتٍ.
 const idFetchChunk = 100;
 const maxIdFetch = 1000;
@@ -2201,6 +2206,7 @@ class SyncService {
       );
     }
 
+    final fetchStartedAt = clockMs();
     final fetched = await mapPooled(
       tables,
       pullConcurrency,
@@ -2335,7 +2341,7 @@ class SyncService {
             phase: PullProgressPhase.applying,
             records: totalPulled,
           );
-          await _setCursor(tenantId, cloud, f.maxStamp);
+          await _setCursor(tenantId, cloud, f.maxStamp, startedAt: f.partial ? null : fetchStartedAt);
           await UiBudget.yieldIfNeeded();
           continue;
         }
@@ -2388,7 +2394,7 @@ class SyncService {
           }
         }
 
-        await _setCursor(tenantId, cloud, f.maxStamp);
+        await _setCursor(tenantId, cloud, f.maxStamp, startedAt: f.partial ? null : fetchStartedAt);
       } catch (err) {
         failedTables[cloud] = describeSupabaseError(err, cloud);
         rowsApplied += tableRows;
@@ -2701,6 +2707,7 @@ class SyncService {
   ///
   /// إعادة تطبيق حذف قديم لا تضرّ: سجلٌ أُعيد إنشاؤه بعده يحمل ختماً أحدث فيبقى.
   Future<int> _applyRemoteDeletes(String tenantId) async {
+    final startedAt = clockMs();
     var since = await _cursor(tenantId, deletesCursor);
     var maxStamp = since;
     var removed = 0;
@@ -2753,7 +2760,7 @@ class SyncService {
       if (page.length < pullPageSize) break;
     }
 
-    await _setCursor(tenantId, deletesCursor, maxStamp);
+    await _setCursor(tenantId, deletesCursor, maxStamp, startedAt: startedAt);
     return removed;
   }
 
@@ -3064,11 +3071,34 @@ class SyncService {
     return value == null || value.isEmpty ? null : value;
   }
 
-  Future<void> _setCursor(String tenantId, String table, String? stamp) async {
+  /// يحفظ مؤشر الجدول بعد سحبٍ طُبّق، و[startedAt] لحظة بدء طلبه ([clockMs]).
+  ///
+  /// التراجع دقيقةً عن المؤشر كان يعيد مع كل سحب كل ما كُتب في آخر دقيقة: بعد استعادة
+  /// نسخة أو تعديل جماعي هي آلاف الصفوف كل ثلاث دقائق إلى الأبد. مؤشرٌ لم يتغيّر في
+  /// سحبٍ بدأ بعد [cursorSettleMs] من رؤيته ثابت، فيُطلب بعده ما هو أحدث منه فقط.
+  Future<void> _setCursor(String tenantId, String table, String? stamp, {int? startedAt}) async {
     if (stamp == null || stamp.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(cursorKey(tenantId, table), stamp);
+    final key = cursorKey(tenantId, table);
+    await prefs.setString(key, stamp);
+    final seen = _cursorSeen[key];
+    if (seen == null || seen.stamp != stamp) {
+      _cursorSeen[key] = (stamp: stamp, at: clockMs());
+    } else if (startedAt != null &&
+        startedAt - seen.at >= cursorSettleMs &&
+        prefs.getString(settledKey(key)) != stamp) {
+      await prefs.setString(settledKey(key), stamp);
+    }
   }
+
+  final _cursorSeen = <String, ({String stamp, int at})>{};
+
+  static String settledKey(String cursorKey) => '${cursorKey}_settled';
+
+  /// ساعة لا تتأثر بتغيير وقت الجهاز — تُستبدل في الاختبارات.
+  @visibleForTesting
+  int Function() clockMs = () => _monotonic.elapsedMilliseconds;
+  static final _monotonic = Stopwatch()..start();
 
   Future<void> _clearCursor(String tenantId, String table) async {
     final prefs = await SharedPreferences.getInstance();
@@ -3173,7 +3203,9 @@ class SyncService {
     };
     if (since != null && since.isNotEmpty) {
       // تراجعٌ عن المؤشر بلحظة: صفٌّ كُتب أثناء السحب السابق كان يُفوَّت للأبد
-      params[sinceColumn] = 'gt.${overlapped(since)}';
+      final key = cursorKey(tenantId, sinceColumn == 'deleted_at' ? deletesCursor : table);
+      final settled = (await SharedPreferences.getInstance()).getString(settledKey(key)) == since;
+      params[sinceColumn] = 'gt.${settled ? since : overlapped(since)}';
     }
     final uri = Uri.parse(
       '$supabaseUrl/rest/v1/$table',
