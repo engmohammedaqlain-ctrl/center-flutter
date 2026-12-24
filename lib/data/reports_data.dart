@@ -189,7 +189,7 @@ int bandOf(double percent, double pass) {
 }
 
 double? studentAverage(ReportCardStudent card, String period) {
-  final p = [for (final r in card.rows) if (subjectResult(r, period) case final res?) res.percent];
+  final p = [for (final r in card.countedRows) if (subjectResult(r, period) case final res?) res.percent];
   return p.isEmpty ? null : round1(p.reduce((a, b) => a + b) / p.length);
 }
 

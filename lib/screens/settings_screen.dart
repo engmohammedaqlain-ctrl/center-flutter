@@ -2190,6 +2190,7 @@ class _SubjectCard extends StatelessWidget {
                 Text(
                   [
                     if (s.code.trim().isNotEmpty) s.code.trim(),
+                    if (s.excludeFromAverage) 'خارج المعدل',
                     subjectGradesLabel(s),
                     if (s.description.trim().isNotEmpty) s.description.trim(),
                   ].where((x) => x.trim().isNotEmpty).join('  ·  '),

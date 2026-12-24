@@ -233,7 +233,8 @@ Future<Uint8List?> buildReportCardsPdf(
                     : (terms == ReportCardTerms.term1 ? ' · الفصل الأول' : '')),
           ),
           pw.SizedBox(height: 10),
-          pw.Text('عدد الطلاب ${cards.length} · ناجح $passed · راسب ${cards.length - passed}'),
+          pw.Text('عدد الطلاب ${cards.length} · ناجح $passed · راسب ${ranks.length - passed}'
+              '${cards.length > ranks.length ? ' · بلا معدل ${cards.length - ranks.length}' : ''}'),
           pw.SizedBox(height: 8),
           PdfKit.table(
             headers: const ['#', 'الطالب', 'المعدل', 'الترتيب', 'النتيجة'],
@@ -277,7 +278,7 @@ Future<Uint8List?> buildReportCardsPdf(
               ? '${store.settings.extra['principal_name']}'.trim()
               : store.currentTenant?.ownerName.trim() ?? '',
           pass: pass,
-          rank: rank == null ? null : (place: rank, of: cards.length),
+          rank: rank == null ? null : (place: rank, of: ranks.length),
           term1End: term1End,
           verify: verify[card.id],
           part: part,
@@ -373,7 +374,7 @@ pw.Widget _cardPage(
         rows: [
           for (final c in cells)
             [
-              c.row.subjectName,
+              c.row.excludeFromAverage ? '${c.row.subjectName} (†)' : c.row.subjectName,
               trimNum(c.row.fullMark),
               c.t1.text,
               if (both) c.t2.text,
@@ -390,6 +391,8 @@ pw.Widget _cardPage(
           ],
         ],
       ),
+      if (card.rows.any((r) => r.excludeFromAverage && (part == null || reportPartCell(r, part).max != null)))
+        pw.Text('(†) تظهر علامة المادة ولا تدخل في المعدل أو الترتيب.', style: const pw.TextStyle(fontSize: 8)),
       if (anyPartial) pw.Padding(padding: const pw.EdgeInsets.only(top: 4), child: pw.Text('* غير مكتمل', style: const pw.TextStyle(fontSize: 8))),
       if (misses != null)
         pw.Padding(
@@ -426,7 +429,7 @@ pw.Widget _partTable(ReportCardStudent card, ReportCardPart part, double pass) {
     flex: const [5, 2, 2, 2],
     rows: [
       for (final r in rows)
-        [r.row.subjectName, reportPartMax(r.cell.max!), r.cell.text, _result(reportResultText(r.cell.pct, pass))],
+        [r.row.excludeFromAverage ? '${r.row.subjectName} (†)' : r.row.subjectName, reportPartMax(r.cell.max!), r.cell.text, _result(reportResultText(r.cell.pct, pass))],
       ['المعدل', '', average == null ? '—' : '$average%', _result(reportResultText(average, pass))],
     ],
   );

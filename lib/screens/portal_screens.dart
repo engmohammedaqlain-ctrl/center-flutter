@@ -2072,12 +2072,16 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
   }
 
   /// «الكل حاضر» في شريط الحفظ: يرصد من لم يُرصد بعد، فيُعطَّل حين لا يبقى أحد.
-  ThumbAction _allPresentAction() => ThumbAction(
-        label: 'الكل حاضر',
-        icon: Icons.done_all,
-        color: AppColors.success,
-        onPressed: _students().any((s) => _statusOf(s.id) == null) ? _markAllPresent : null,
-      );
+  ThumbAction _allPresentAction() {
+    final students = _students();
+    final left = students.where((s) => _statusOf(s.id) == null).length;
+    return ThumbAction(
+      label: left == 0 ? 'اكتمل الرصد' : left == students.length ? 'الكل حاضر ($left)' : 'الباقي حاضر ($left)',
+      icon: Icons.done_all,
+      color: AppColors.success,
+      onPressed: left == 0 ? null : _markAllPresent,
+    );
+  }
 
   /// من لم يُرصد بعد حاضراً في المسودّة، ولا يمسح غياباً رُصد قبله — يُحفظ بزر الحفظ.
   Future<void> _markAllPresent() async {
@@ -3336,6 +3340,8 @@ class _TeacherEvaluationFormPageState extends State<_TeacherEvaluationFormPage> 
   Widget build(BuildContext context) {
     final students = _students();
     final visibleStudents = listPage(students, rosterVisible);
+    final missing = students.where((s) =>
+        (_scores[s.id]?.text.trim() ?? '').isEmpty && (_statuses[s.id] ?? '').isEmpty).length;
     final scheme = _scheme;
     final components = evalTerm.isEmpty ? const <GradingComponent>[] : scheme.of(evalTerm);
     final useComponents = evalTerm.isNotEmpty && components.isNotEmpty;
@@ -3493,7 +3499,8 @@ class _TeacherEvaluationFormPageState extends State<_TeacherEvaluationFormPage> 
           Padding(
             padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
             child: Text(
-              'اترك العلامة فارغة لمن لم يختبر',
+              '${missing > 0 ? 'بلا رصد $missing' : 'اكتمل الرصد'} · '
+              '${_isEditing ? 'مسح علامة محفوظة يحذفها عند الحفظ.' : 'الفارغ يبقى بلا رصد.'} الغائب صفر، والمعفى خارج الحساب.',
               style: TextStyle(color: _C.muted, fontSize: 11),
             ),
           ),
@@ -3540,9 +3547,9 @@ class _TeacherEvaluationFormPageState extends State<_TeacherEvaluationFormPage> 
                           controller: _ctl(_scores, s.id),
                           hint: scoreStatusLabels[_statuses[s.id]] ?? 'من ${trimNum(_maxScore)}',
                           onChanged: (v) {
-                            if (v.trim().isNotEmpty && (_statuses[s.id] ?? '').isNotEmpty) {
-                              setState(() => _statuses[s.id] = '');
-                            }
+                            setState(() {
+                              if (v.trim().isNotEmpty) _statuses.remove(s.id);
+                            });
                           },
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           ltr: true,

@@ -32,6 +32,7 @@ class ReportCardStudent {
   final String gradeLevel;
   final String section;
   final List<SubjectGradeSummary> rows;
+  Iterable<SubjectGradeSummary> get countedRows => rows.where((r) => !r.excludeFromAverage);
 
   /// اسم مربي الشعبة تحت توقيعه.
   final String homeroomName;
@@ -50,13 +51,14 @@ List<SubjectGradeSummary> buildReportCardRows(
   String Function(String subjectId) subjectName, {
   AcademicYear? year,
   int? Function(String subjectId)? subjectOrder,
+  bool Function(String subjectId)? excludeFromAverage,
 }) {
   final inYear = evaluations.where((e) {
     final d = e.evaluationDate.length >= 10 ? e.evaluationDate.substring(0, 10) : e.evaluationDate;
     return year == null || d.isEmpty || (d.compareTo(year.startsOn) >= 0 && d.compareTo(year.endsOn) <= 0);
   });
   int? order(String id) => subjectOrder?.call(id);
-  return subjectGradeSummaries(inYear, grading.scheme, subjectName, grading: grading, gradeLevel: gradeLevel)
+  return subjectGradeSummaries(inYear, grading.scheme, subjectName, grading: grading, gradeLevel: gradeLevel, excludeFromAverage: excludeFromAverage)
     ..sort((a, b) => compareSubjects(a.subjectName, order(a.subjectId), b.subjectName, order(b.subjectId)));
 }
 
@@ -124,15 +126,15 @@ String reportResultText(num? pct, double passPercent) => pct == null ? '—' : (
 
 /// معدل الفصل الأول، والثاني، والسنة على الشهادة.
 ({int? t1, int? t2, int? year}) reportAverages(ReportCardStudent card) => (
-      t1: _avg([for (final r in card.rows) if (reportTermCell(r.term1).pct case final p?) p]),
-      t2: _avg([for (final r in card.rows) if (reportTermCell(r.term2).pct case final p?) p]),
-      year: _avg([for (final r in card.rows) if (r.yearGrade?.percent case final p?) p]),
+      t1: _avg([for (final r in card.countedRows) if (reportTermCell(r.term1).pct case final p?) p]),
+      t2: _avg([for (final r in card.countedRows) if (reportTermCell(r.term2).pct case final p?) p]),
+      year: _avg([for (final r in card.countedRows) if (r.yearGrade?.percent case final p?) p]),
     );
 
 /// معدل الشهادة: مكوّن واحد، أو الفصل الأول وحده، أو معدل السنة.
 int? reportCardAverage(ReportCardStudent card, ReportCardTerms terms, {ReportCardPart? part}) {
   if (part != null) {
-    return _avg([for (final r in card.rows) if (reportPartCell(r, part).pct case final p?) p]);
+    return _avg([for (final r in card.countedRows) if (reportPartCell(r, part).pct case final p?) p]);
   }
   final a = reportAverages(card);
   return terms == ReportCardTerms.both ? a.year : a.t1;
@@ -235,6 +237,7 @@ ReportCardStudent studentReportCard(
       (id) => store.subjectById(id)?.name ?? 'مادة',
       year: year,
       subjectOrder: (id) => store.subjectById(id)?.orderIndex,
+      excludeFromAverage: (id) => store.subjectById(id)?.excludeFromAverage ?? false,
     ),
   );
 }

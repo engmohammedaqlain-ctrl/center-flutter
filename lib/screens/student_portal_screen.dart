@@ -877,10 +877,11 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       },
     );
 
-    // التقييمات تتبع موادّها، لا قائمة واحدة طويلة
+    // لا نخلط مادتين بالاسم نفسه حين تكون إحداهما خارج المعدل.
+    final summaryById = {for (final x in summaries) x.subjectId: x};
     final bySubject = <String, List<StudentEvaluation>>{};
     for (final e in list) {
-      bySubject.putIfAbsent(e.subjectName.trim().isEmpty ? 'غير محدد' : e.subjectName.trim(), () => []).add(e);
+      bySubject.putIfAbsent(e.subjectId.isEmpty ? e.subjectName : e.subjectId, () => []).add(e);
     }
     for (final rows in bySubject.values) {
       rows.sort((a, b) => b.evaluationDate.compareTo(a.evaluationDate));
@@ -888,24 +889,25 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
 
     // ترتيب المدرسة لموادها كما في الشهادة
     final order = data!.subjectOrder;
-    final names = <String>{
-      for (final x in summaries) x.subjectName,
-      ...bySubject.keys,
-    }.toList()
-      ..sort((a, b) => compareSubjects(a, order[a.trim()], b, order[b.trim()]));
+    String nameOf(String id) {
+      final name = bySubject[id]!.first.subjectName.trim();
+      return name.isEmpty ? 'غير محدد' : name;
+    }
+    final ids = bySubject.keys.toList()
+      ..sort((a, b) => compareSubjects(nameOf(a), order[nameOf(a)], nameOf(b), order[nameOf(b)]));
 
-    if (names.isEmpty) return const [NEmpty(text: 'لا علامات بعد', icon: Icons.workspace_premium_outlined)];
+    if (ids.isEmpty) return const [NEmpty(text: 'لا علامات بعد', icon: Icons.workspace_premium_outlined)];
 
     // نسبة كل مادة: معدلها الموزون إن وُجد، وإلا متوسط تقييماتها
+    bool excluded(String id) => data!.excludedSubjectIds.contains(id);
     final subjectPct = <({String name, int pct})>[
-      for (final name in names)
-        if ((summaries.where((x) => x.subjectName == name).firstOrNull?.yearGrade?.percent ??
-                _averagePercent(bySubject[name] ?? const [])) case final p?)
-          (name: name, pct: p.round()),
+      for (final id in ids.where((id) => !excluded(id)))
+        if ((summaryById[id]?.yearGrade?.percent ?? _averagePercent(bySubject[id]!)) case final p?)
+          (name: nameOf(id), pct: p.round()),
     ];
     final average = subjectPct.isEmpty ? null : (subjectPct.fold<int>(0, (a, x) => a + x.pct) / subjectPct.length).round();
     final weakest = subjectPct.length > 1 ? subjectPct.reduce((m, x) => x.pct < m.pct ? x : m) : null;
-    bool isOpen(String name) => _openSubjects[name] ?? names.length == 1;
+    bool isOpen(String id) => _openSubjects[id] ?? ids.length == 1;
 
     return [
       if (list.isNotEmpty)
@@ -920,14 +922,14 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       NColumn(
         gap: 12,
         children: [
-          for (final name in names)
+          for (final id in ids)
             _SubjectGradesCard(
-              key: ValueKey('grades:$name'),
-              name: name,
-              summary: summaries.where((x) => x.subjectName == name).firstOrNull,
-              rows: bySubject[name] ?? const [],
-              open: isOpen(name),
-              onToggle: () => setState(() => _openSubjects[name] = !isOpen(name)),
+              key: ValueKey('grades:$id'),
+              name: excluded(id) ? '${nameOf(id)} (خارج المعدل)' : nameOf(id),
+              summary: summaryById[id],
+              rows: bySubject[id]!,
+              open: isOpen(id),
+              onToggle: () => setState(() => _openSubjects[id] = !isOpen(id)),
             ),
         ],
       ),

@@ -432,7 +432,7 @@ class _YearEndWizardState extends State<_YearEndWizard> {
                           label: 'جرد وإقفال',
                           expand: true,
                           onPressed: () async {
-                            await showYearCloseSheet(context, store, year: year, wallets: w!);
+                            await showYearCloseSheet(context, store, year: year, wallets: w);
                             if (mounted) setState(() {});
                           },
                         )

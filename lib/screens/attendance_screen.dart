@@ -240,22 +240,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           : () => _saveDrafts(store),
                     )
                   : ThumbAction(
-                      label: 'الكل حاضر',
+                      label: unmarked == 0 ? 'اكتمل الرصد' : unmarked == list.length ? 'الكل حاضر ($unmarked)' : 'الباقي حاضر ($unmarked)',
                       icon: Icons.done_all,
                       color: AppColors.success,
                       noon: true,
-                      onPressed: list.isEmpty || currentOwner.isEmpty
+                      onPressed: unmarked == 0 || currentOwner.isEmpty
                           ? null
                           : () => _markAllDraftPresent(store, currentOwner, day.dateStr, list),
                     ))
               : null,
           secondary: canEdit && dirty
               ? ThumbAction(
-                  label: 'الكل حاضر',
+                  label: unmarked == 0 ? 'اكتمل الرصد' : unmarked == list.length ? 'الكل حاضر ($unmarked)' : 'الباقي حاضر ($unmarked)',
                   icon: Icons.done_all,
                   color: AppColors.success,
                   noon: true,
-                  onPressed: list.isEmpty || currentOwner.isEmpty
+                  onPressed: unmarked == 0 || currentOwner.isEmpty
                       ? null
                       : () => _markAllDraftPresent(store, currentOwner, day.dateStr, list),
                 )

@@ -320,6 +320,8 @@ class _EvaluationFormScreenState extends State<EvaluationFormScreen> {
     // طلاب الشعبة المختارة وحدهم — لا كل مسجّلي المجموعة
     final roster = _roster;
     final visibleRoster = listPage(roster, rosterVisible);
+    final missing = roster.where((s) =>
+        (scores[s.id]?.text.trim() ?? '').isEmpty && (statuses[s.id] ?? '').isEmpty).length;
     final useComponents = _useComponents;
     final fullMark = _group == null
         ? defaultFullMark
@@ -523,14 +525,15 @@ class _EvaluationFormScreenState extends State<EvaluationFormScreen> {
                       child: Row(
                         children: [
                           Expanded(child: SectionTitle('الطلاب (${roster.length})')),
-                          const Text(
-                            'اترك العلامة فارغة لمن لم يختبر',
-                            style: TextStyle(color: AppColors.faint, fontSize: 10.5),
+                          Text(
+                            missing > 0 ? 'بلا رصد $missing' : 'اكتمل الرصد',
+                            style: const TextStyle(color: AppColors.muted, fontSize: 11),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 6),
+                    const Text('الفارغ يبقى بلا رصد، الغائب صفر، والمعفى خارج الحساب.', style: TextStyle(fontSize: 11, color: AppColors.muted)),
                     if (errors['scores'] != null)
                       Padding(padding: const EdgeInsets.only(bottom: 8), child: FormErrorText(errors['scores'])),
                     for (final s in visibleRoster)
@@ -574,7 +577,8 @@ class _EvaluationFormScreenState extends State<EvaluationFormScreen> {
                                 onChanged: (v) {
                                   final hadStatus = (statuses[s.id] ?? '').isNotEmpty && v.trim().isNotEmpty;
                                   if (hadStatus) statuses[s.id] = '';
-                                  if (errors.clear('score:${s.id}') || hadStatus) setState(() {});
+                                  errors.clear('score:${s.id}');
+                                  setState(() {});
                                 },
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 textAlign: TextAlign.center,
