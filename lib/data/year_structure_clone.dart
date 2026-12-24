@@ -110,6 +110,7 @@ Future<YearStructureCloneResult> cloneYearStructure(
       capacity: old.capacity,
       notes: old.notes,
       tier: old.tier,
+      divisionId: old.divisionId,
       academicYearId: toYearId,
       syncStatus: 'pending',
       createdAt: now,

@@ -10,6 +10,8 @@ import '../models/models.dart';
 import '../theme/app_colors.dart';
 import 'academic_matching.dart';
 import 'app_settings.dart';
+import 'divisions.dart';
+import 'school_calendar.dart';
 import 'arabic_search.dart';
 import 'balance.dart';
 import 'features.dart';
@@ -1528,6 +1530,134 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
 
   AcademicYear? get operationalAcademicYear => academicYears.where((y) => y.isCurrent).firstOrNull;
 
+  // ── الأقسام (ميزة المطور «الأقسام») — `divisionScope.ts` ──────────────────────
+  //
+  // القسم المعروض كالعام المعروض: للجلسة وحدها ولكل منشأة. الميزة مطفأة أو بلا أقسام = «الكل»،
+  // فكل التصفيات تعيد القوائم كما هي.
+
+  /// «الكل» مختار صراحةً: يغلب القسم الافتراضي للحساب.
+  static const _allDivisions = 'all';
+  final _activeDivisionByTenant = <String, String>{};
+
+  String? _divisionsRaw;
+  List<Division> _divisionsCache = const [];
+  Map<String, String> _divisionDefaultsCache = const {};
+
+  /// الأقسام وافتراضيات الحسابات من الإعدادات، تُقرأ مرة لكل تغيّر فيها.
+  void _readDivisions() {
+    final raw = db.settings[institutionSettingsKey];
+    if (raw == _divisionsRaw && _divisionsRaw != null) return;
+    _divisionsRaw = raw;
+    final s = settings;
+    _divisionsCache = s.divisionList;
+    _divisionDefaultsCache = s.divisionDefaults;
+  }
+
+  /// أقسام المدرسة؛ فارغة والميزة مطفأة — `getDivisions`.
+  List<Division> get divisions {
+    if (!isFeatureOn('divisions')) return const [];
+    _readDivisions();
+    return _divisionsCache;
+  }
+
+  /// القسم الافتراضي لكل حساب (معرّف المستخدم ← القسم).
+  Map<String, String> get divisionDefaults {
+    _readDivisions();
+    return _divisionDefaultsCache;
+  }
+
+  bool get divisionsEnabled => divisions.isNotEmpty;
+
+  /// `null` = «الكل»: الميزة مطفأة، أو بلا أقسام، أو القسم المحفوظ لم يعد موجوداً — `getActiveDivisionId`.
+  String? get activeDivisionId {
+    final list = divisions;
+    if (list.isEmpty) return null;
+    bool exists(String? id) => id != null && list.any((d) => d.id == id);
+    final stored = _activeDivisionByTenant[tenantId ?? ''];
+    if (stored == _allDivisions) return null;
+    if (stored != null) return exists(stored) ? stored : null;
+    final fallback = divisionDefaults[currentUserId];
+    return exists(fallback) ? fallback : null;
+  }
+
+  Division? get activeDivision {
+    final id = activeDivisionId;
+    return id == null ? null : divisions.where((d) => d.id == id).firstOrNull;
+  }
+
+  /// `null` = «الكل» — `setActiveDivisionId`.
+  void setActiveDivision(String? id) {
+    if (activeDivisionId == id) return;
+    _activeDivisionByTenant[tenantId ?? ''] = id ?? _allDivisions;
+    notifyListeners();
+  }
+
+  /// شعب العام المعروض في القسم المعروض (للعرض؛ المطابقة على كل الشعب).
+  List<Classroom> get roomsInDivision => scopeRooms(roomsInViewedYear, activeDivisionId);
+
+  /// طلاب العام المعروض في القسم المعروض: من يطابق شعبة من شعبه.
+  List<Student> get studentsInDivision {
+    final id = activeDivisionId;
+    return id == null ? studentsInViewedYear : scopeStudents(studentsInViewedYear, roomsInViewedYear, id);
+  }
+
+  /// مراحل القسم المعروض: ما فيها شعبة له؛ `null` = كل المراحل.
+  Set<String>? get divisionGrades {
+    final id = activeDivisionId;
+    return id == null ? null : {for (final r in roomsInDivision) r.gradeLevel.trim()};
+  }
+
+  /// عطلة القسم: عطلة المدرسة وفوقها أيامه — `weekendFor`.
+  List<int> weekendOfDivision(String? id) => weekendFor(id, settings.weekend, divisions);
+
+  /// القسم الذي تُختم به الحركات بلا طالب؛ `null` = لا ختم (الميزة مطفأة أو «الكل») — `activeDivisionStamp`.
+  String? get divisionStamp => isFeatureOn('divisions.cash_box') ? activeDivisionId : null;
+
+  CashBoxScope? _cashBox;
+  int _cashBoxStamp = -1;
+
+  /// دفتر القسم المعروض: طلابه (بشعب كل الأعوام) وختمه للحركات بلا طالب؛ `null` = المدرسة كلها — `activeCashBox`.
+  CashBoxScope? get activeCashBox {
+    final id = divisionStamp;
+    if (id == null) return null;
+    final stamp = Object.hash(id, _studentsStamp, _listStamp('rooms', rooms));
+    if (_cashBoxStamp != stamp || _cashBox == null) {
+      _cashBoxStamp = stamp;
+      _cashBox = CashBoxScope(id, scopeStudents(students, rooms, id).map((s) => s.id));
+    }
+    return _cashBox;
+  }
+
+  /// تعديل الأقسام في الإعدادات المتزامنة: الرفض رسالة ولا يكتب شيئاً — `editDivisions`.
+  Future<void> saveDivisionEdit(DivisionEdit Function(List<Division> list) edit) async {
+    final result = edit(settings.divisionList);
+    if (result.error != null) throw StoreException(divisionErrors[result.error] ?? result.error!);
+    final list = result.list!;
+    final ids = {for (final d in list) d.id};
+    final defaults = {
+      for (final e in settings.divisionDefaults.entries)
+        if (ids.contains(e.value)) e.key: e.value,
+    };
+    await writeSettingsPatch({
+      'divisions': [for (final d in list) d.toMap()],
+      'divisionDefaults': defaults,
+    }, section: 'classes');
+  }
+
+  /// القسم الذي يفتح عليه حساب؛ فارغ = «الكل» — `setDivisionDefault`.
+  Future<void> setDivisionDefault(String userId, String divisionId) async {
+    if (divisionId.isNotEmpty && !settings.divisionList.any((d) => d.id == divisionId)) {
+      throw StoreException(divisionErrors['missing']!);
+    }
+    final next = {...settings.divisionDefaults};
+    if (divisionId.isEmpty) {
+      next.remove(userId);
+    } else {
+      next[userId] = divisionId;
+    }
+    await writeSettingsPatch({'divisionDefaults': next}, section: 'settings.users');
+  }
+
   /// معرّف حتمي: المنشأة وسنة بداية العام.
   String yearIdFor(String label) {
     final match = RegExp(r'(\d{4})\s*/\s*(\d{4})').firstMatch(label);
@@ -2993,6 +3123,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       notes: notes.trim(),
       kind: kind,
       toMethod: kind == 'transfer' ? toMethod : '',
+      // مالية لكل قسم: يُختم بالقسم المعروض
+      divisionId: divisionStamp ?? '',
       syncStatus: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -3043,6 +3175,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       method: method,
       notes: notes.trim(),
       paidTo: paidTo.trim(),
+      // مالية لكل قسم: يُختم بالقسم المعروض
+      divisionId: divisionStamp ?? '',
       syncStatus: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -6728,6 +6862,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       receivedByUserId: currentUserId,
       receivedByName: receiptReceiver,
       academicYearId: operationalAcademicYear?.id ?? viewedAcademicYearId,
+      // مالية لكل قسم: الدخل العام بلا طالب يُختم بالقسم المعروض
+      divisionId: divisionStamp ?? '',
       syncStatus: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -6988,6 +7124,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       date: DateTime.now(),
       purpose: reversalPurpose,
       notes: 'عكس السند ${original.receiptNumber} — ${reason.trim()}',
+      // العكس في قسم أصله، لا في القسم المعروض
+      divisionId: original.divisionId,
       discountAmount: original.discountAmount > 0 ? -original.discountAmount : 0,
       discountReason: original.discountReason,
       receivedByUserId: currentUserId,
@@ -8982,12 +9120,36 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     notifyListeners();
   }
 
-  void upsertRoom(Classroom r) {
+  /// مع الأقسام: شعبتان بالصف والاسم نفسيهما تلتبسان على الطلاب (المطابقة نصية لا بالقسم) —
+  /// `assertRoomFree`. يُفحص على شعب العام كلها بلا تصفية بالقسم، والميزة مطفأة لا يعمل. التكرار
+  /// يُفحص عند تغيّر الاسم أو الصف وحدهما: حفظ شعبة مكررة قائمة بحالها جائز.
+  void _assertRoomFree(Classroom r, Classroom? old) {
+    if (!isFeatureOn('divisions')) return;
+    String nameOf(Classroom c) => c.gradeLevel.trim().isEmpty ? c.name.trim() : sanitizeSectionName(c.name, c.gradeLevel);
+    if (old != null &&
+        isSameSectionName(nameOf(r), nameOf(old)) &&
+        normalizeAcademicText(r.gradeLevel) == normalizeAcademicText(old.gradeLevel)) {
+      return;
+    }
+    final year = r.academicYearId.isNotEmpty ? r.academicYearId : (old?.academicYearId ?? viewedAcademicYearId);
+    final taken = rooms.any((x) =>
+        x.id != r.id &&
+        (x.academicYearId.isEmpty || year.isEmpty || x.academicYearId == year) &&
+        isSameSectionName(nameOf(x), nameOf(r)) &&
+        normalizeAcademicText(x.gradeLevel) == normalizeAcademicText(r.gradeLevel));
+    if (taken) throw StoreException('الشعبة موجودة في هذا الصف');
+  }
+
+  /// [divisionId] قسم الشعبة من نموذجها والميزة فاعلة؛ غائب = يبقى قسمها كما هو، والجديدة تأخذ
+  /// القسم المعروض — كـ `SchoolClasses.tsx`: القسم لا يُمسّ والميزة مطفأة.
+  void upsertRoom(Classroom r, {String? divisionId}) {
     requireSection('classes', ['settings']);
     if (r.name.trim().isEmpty) throw StoreException('يرجى إدخال اسم الصف / الشعبة');
+    final i = rooms.indexWhere((e) => e.id == r.id);
+    r.divisionId = divisionId ?? (i >= 0 ? rooms[i].divisionId : (activeDivisionId ?? ''));
+    _assertRoomFree(r, i >= 0 ? rooms[i] : null);
     r.updatedAt = _nowIso();
     r.syncStatus = 'pending';
-    final i = rooms.indexWhere((e) => e.id == r.id);
     if (i >= 0) {
       final existing = rooms[i];
       final oldName = existing.name.trim();

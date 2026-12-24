@@ -948,6 +948,7 @@ class Classroom {
     required this.teacherId,
     this.capacity = 25,
     this.notes = '',
+    this.divisionId = '',
     this.tier = '',
     this.academicYearId = '',
     this.syncStatus = 'synced',
@@ -961,6 +962,8 @@ class Classroom {
   String teacherId;
   int capacity;
   String notes;
+  /// قسم الشعبة من إعدادات المدرسة (`division_id`، ميزة «الأقسام»)؛ فارغ = بلا قسم، تحت «الكل» وحده.
+  String divisionId;
   String tier;
   String academicYearId;
   String syncStatus;
@@ -975,6 +978,7 @@ class Classroom {
     'stage_tier': tier.isEmpty ? null : tier,
     'homeroom_teacher_id': teacherId.isEmpty ? null : teacherId,
     'notes': notes,
+    'division_id': divisionId.isEmpty ? null : divisionId,
     'academic_year_id': academicYearId.isEmpty ? null : academicYearId,
     'created_at': createdAt,
     'updated_at': updatedAt,
@@ -987,6 +991,7 @@ class Classroom {
     teacherId: '${m['homeroom_teacher_id'] ?? ''}',
     capacity: (m['capacity'] as num?)?.toInt() ?? 25,
     notes: '${m['notes'] ?? ''}',
+    divisionId: '${m['division_id'] ?? ''}',
     // بلا افتراض secondary: كان يجمع كل الصفوف تحت الثانوية
     tier: '${m['stage_tier'] ?? ''}'.trim(),
     academicYearId: '${m['academic_year_id'] ?? ''}',
@@ -1398,6 +1403,7 @@ class Payment {
     required this.date,
     this.purpose = 'monthly_fee',
     this.notes = '',
+    this.divisionId = '',
     this.reference = '',
     this.senderName = '',
     this.channel = '',
@@ -1434,6 +1440,8 @@ class Payment {
   DateTime date;
   final String purpose;
   String notes;
+  /// مالية لكل قسم (`division_id`): القسم المعروض عند كتابة صف بلا طالب؛ فارغ = تحت «الكل» وحده.
+  String divisionId;
   final String reference;
   final String senderName;
   final String channel;
@@ -1503,6 +1511,7 @@ class Payment {
     'reversed_by_payment_id': reversedByPaymentId,
     'academic_year_id': academicYearId.isEmpty ? null : academicYearId,
     'notes': notes,
+    'division_id': divisionId.isEmpty ? null : divisionId,
     'created_at': createdAt,
     'updated_at': updatedAt,
   };
@@ -1516,6 +1525,7 @@ class Payment {
     date: parseIsoDate('${m['payment_date'] ?? ''}') ?? DateTime.now(),
     purpose: '${m['payment_purpose'] ?? 'monthly_fee'}',
     notes: '${m['notes'] ?? ''}',
+    divisionId: '${m['division_id'] ?? ''}',
     reference: '${m['reference_number'] ?? ''}',
     senderName: '${m['sender_name'] ?? ''}',
     channel: '${m['transfer_channel'] ?? ''}',
@@ -2154,6 +2164,7 @@ class Expense {
     this.recordedByName = '',
     this.method = 'cash',
     this.notes = '',
+    this.divisionId = '',
     this.kind = 'expense',
     this.toMethod = '',
     this.cancelled = false,
@@ -2177,6 +2188,8 @@ class Expense {
   String recordedByName;
   String method;
   String notes;
+  /// مالية لكل قسم (`division_id`): القسم المعروض عند كتابة صف بلا طالب؛ فارغ = تحت «الكل» وحده.
+  String divisionId;
 
   /// التحويل: الحساب المستلِم — `to_payment_method`. الغائب في تحويل قديم يخرج فقط.
   String toMethod;
@@ -2201,6 +2214,7 @@ class Expense {
     'recorded_by_name': recordedByName.isEmpty ? null : recordedByName,
     'payment_method': method,
     'notes': notes.isEmpty ? null : notes,
+    'division_id': divisionId.isEmpty ? null : divisionId,
     'kind': kind,
     'to_payment_method': toMethod.isEmpty ? null : toMethod,
     'is_cancelled': cancelled,
@@ -2220,6 +2234,7 @@ class Expense {
     recordedByName: '${m['recorded_by_name'] ?? ''}',
     method: '${m['payment_method'] ?? 'cash'}',
     notes: '${m['notes'] ?? ''}',
+    divisionId: '${m['division_id'] ?? ''}',
     kind: '${m['kind'] ?? 'expense'}',
     toMethod: '${m['to_payment_method'] ?? ''}',
     cancelled: m['is_cancelled'] == true,
@@ -2256,6 +2271,7 @@ class TeacherPayout {
     this.paidByName = '',
     this.method = 'cash',
     this.notes = '',
+    this.divisionId = '',
     this.paidTo = '',
     this.cancelled = false,
     this.cancelReason = '',
@@ -2282,6 +2298,8 @@ class TeacherPayout {
   String paidByName;
   String method;
   String notes;
+  /// مالية لكل قسم (`division_id`): القسم المعروض عند كتابة صف بلا طالب؛ فارغ = تحت «الكل» وحده.
+  String divisionId;
 
   /// حساب الموظف الذي استلم عليه (بنك، محفظة، نقداً) — `paid_to`. الراتب يُصرف على دفعات
   /// من حسابات مختلفة.
@@ -2308,6 +2326,7 @@ class TeacherPayout {
     'paid_by_name': paidByName.isEmpty ? null : paidByName,
     'payment_method': method,
     'notes': notes.isEmpty ? null : notes,
+    'division_id': divisionId.isEmpty ? null : divisionId,
     'paid_to': paidTo.isEmpty ? null : paidTo,
     'is_cancelled': cancelled,
     'cancelled_reason': cancelReason.isEmpty ? null : cancelReason,
@@ -2330,6 +2349,7 @@ class TeacherPayout {
     paidByName: '${m['paid_by_name'] ?? ''}',
     method: '${m['payment_method'] ?? 'cash'}',
     notes: '${m['notes'] ?? ''}',
+    divisionId: '${m['division_id'] ?? ''}',
     paidTo: '${m['paid_to'] ?? ''}'.trim(),
     cancelled: m['is_cancelled'] == true,
     cancelReason: '${m['cancelled_reason'] ?? ''}',

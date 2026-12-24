@@ -28,10 +28,12 @@ const featureKeys = <String>[
   'notify.messages',
   'timetable',
   'payroll.per_lesson',
+  'divisions',
+  'divisions.cash_box',
 ];
 
 /// مفاتيح الاشتراك: يفعّلها المطور وحده من لوحته — `DEVELOPER_ONLY_FEATURES`.
-const developerOnlyFeatures = ['timetable', 'payroll.per_lesson'];
+const developerOnlyFeatures = ['timetable', 'payroll.per_lesson', 'divisions', 'divisions.cash_box'];
 
 typedef FeatureState = Map<String, bool>;
 typedef FeatureMap = Map<String, bool>;
@@ -198,6 +200,20 @@ const features = <String, FeatureDef>{
     description: 'الجدول الأسبوعي والاحتياط، و«جدولي» في بوابة المعلم',
     group: FeatureGroup.modules,
     defaultOn: false,
+  ),
+  // تغيّران سلوك الشاشات والمالية: يفعّلهما المطور عمداً لمدرسة بأقسام (lib/data/divisions.dart)
+  'divisions': FeatureDef(
+    label: 'الأقسام',
+    description: 'تقسيم المدرسة إلى أقسام لكل منها صفوفها وأيام دوامها',
+    group: FeatureGroup.administration,
+    defaultOn: false,
+  ),
+  'divisions.cash_box': FeatureDef(
+    label: 'مالية لكل قسم',
+    description: 'كل قسم يرى دفتره: سندات طلابه وما سُجّل فيه، ورصيد كل طريقة منه',
+    group: FeatureGroup.administration,
+    defaultOn: false,
+    requires: ['divisions'],
   ),
   'payroll.per_lesson': FeatureDef(
     label: 'معلم الحصة',
