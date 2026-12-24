@@ -416,6 +416,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
         _listStamp('students', students),
         tableRev('academic_years'),
         viewedAcademicYearId,
+        divisionStamp,
       );
 
   /// ختم مدخلات صافي الفترة: السندات والمصروفات والرواتب والسنة.
@@ -425,6 +426,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
         _listStamp('teacher_payouts', extraCloud['teacher_payouts'] ?? const []),
         tableRev('academic_years'),
         viewedAcademicYearId,
+        divisionStamp,
       );
 
   /// ختم فهارس الحضور: جدولا الحضور والجلسات وحدهما.
@@ -1627,6 +1629,13 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     }
     return _cashBox;
   }
+
+  // دفتر القسم المعروض للعرض (المالية، الأرباح، كشف الحسابات)؛ الخام لكتاب السنين والإقفال والرواتب.
+  // بلا دفتر (الميزة مطفأة أو «الكل») القوائم نفسها كما هي.
+  List<Payment> get boxPaymentList => boxPayments(payments, activeCashBox);
+  List<Expense> get boxExpenseList => boxExpenses(expenses, activeCashBox);
+  List<TeacherPayout> get boxPayoutList => boxPayouts(teacherPayouts, activeCashBox);
+  List<Installment> get boxInstallmentList => boxInstallments(installments, activeCashBox);
 
   /// تعديل الأقسام في الإعدادات المتزامنة: الرفض رسالة ولا يكتب شيئاً — `editDivisions`.
   Future<void> saveDivisionEdit(DivisionEdit Function(List<Division> list) edit) async {

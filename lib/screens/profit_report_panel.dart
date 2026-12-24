@@ -87,17 +87,18 @@ class _ProfitReportPanelState extends State<ProfitReportPanel> {
     return academicRange(year, period == 'year' ? 'all' : period);
   }
 
+  // مالية القسم المعروض: دفتره وحده؛ بلا دفتر كل الحركات
   ProfitReport get report => computeProfitReport(
         payments: spendMethod.isEmpty
-            ? widget.store.payments
-            : widget.store.payments.where((p) => p.method == spendMethod).toList(),
-        installments: widget.store.installments,
+            ? widget.store.boxPaymentList
+            : widget.store.boxPaymentList.where((p) => p.method == spendMethod).toList(),
+        installments: widget.store.boxInstallmentList,
         expenses: spendMethod.isEmpty
-            ? widget.store.expenses
-            : widget.store.expenses.where((e) => e.method == spendMethod).toList(),
+            ? widget.store.boxExpenseList
+            : widget.store.boxExpenseList.where((e) => e.method == spendMethod).toList(),
         payouts: spendMethod.isEmpty
-            ? widget.store.teacherPayouts
-            : widget.store.teacherPayouts.where((p) => p.method == spendMethod).toList(),
+            ? widget.store.boxPayoutList
+            : widget.store.boxPayoutList.where((p) => p.method == spendMethod).toList(),
         range: range,
         basis: basis,
       );
@@ -244,15 +245,18 @@ class _ProfitReportPanelState extends State<ProfitReportPanel> {
   List<Widget> _wallets() {
     final store = widget.store;
     final year = widget.year;
-    final wallets = year == null ? null : store.yearBook[year.id];
+    final box = store.activeCashBox;
+    // مالية القسم: رصيد كل طريقة من حركاته وحده حتى آخر السنة المعروضة، بلا افتتاحي المدرسة
+    final wallets = year == null || box != null ? null : store.yearBook[year.id];
+    final until = (year == null ? null : yearSpans(store.academicYears).where((s) => s.year.id == year.id).firstOrNull?.until) ?? '9999-12-31';
     final rows = balanceRows(
       wallets?.closing ??
           walletFlows(
-            payments: store.payments,
-            expenses: store.expenses,
-            payouts: store.teacherPayouts,
+            payments: store.boxPaymentList,
+            expenses: store.boxExpenseList,
+            payouts: store.boxPayoutList,
             from: '',
-            until: '9999-12-31',
+            until: box == null ? '9999-12-31' : until,
           ),
     );
     final opening = wallets?.opening.values.fold<double>(0, (a, v) => a + v) ?? 0;

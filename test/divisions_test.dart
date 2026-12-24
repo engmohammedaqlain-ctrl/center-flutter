@@ -170,6 +170,25 @@ void main() {
       expect(s.expenses.firstWhere((x) => x.id == e2.id).divisionId, '');
     });
 
+    test('دفتر القسم في المالية: بلا قسم القوائم نفسها، ومع القسم سندات طلابه والمختوم به وحده', () async {
+      final s = store();
+      expect(identical(s.boxPaymentList, s.payments), isTrue);
+      expect(identical(s.boxInstallmentList, s.installments), isTrue);
+      s.currentTenant!.features = {'divisions': true, 'divisions.cash_box': true};
+      await s.saveDivisionEdit((l) => addDivision(l, 'إناث', id: 'div_g'));
+      final r = s.roomsInViewedYear.first;
+      s.upsertRoom(r, divisionId: 'div_g');
+      s.setActiveDivision('div_g');
+      final ids = {for (final st in s.studentsOf(r)) st.id};
+      expect(ids, isNotEmpty);
+      expect(s.activeCashBox!.studentIds, containsAll(ids));
+      expect(s.boxPaymentList.every((p) => p.studentId.isEmpty ? p.divisionId == 'div_g' : s.activeCashBox!.studentIds.contains(p.studentId)), isTrue);
+      expect(s.boxInstallmentList.every((i) => s.activeCashBox!.studentIds.contains(i.studentId)), isTrue);
+      // «الكل»: كل الحركات من جديد
+      s.setActiveDivision(null);
+      expect(identical(s.boxPaymentList, s.payments), isTrue);
+    });
+
     test('الحضور: أسبوع الشعبة بلا أيام عطلة قسمها، والشعبة بلا قسم أسبوعها كما هو', () async {
       final s = store();
       s.currentTenant!.features = {'divisions': true};

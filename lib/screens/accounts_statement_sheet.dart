@@ -58,11 +58,15 @@ class _StatementSheetState extends State<_StatementSheet> {
       year.startsOn.substring(0, 7),
       beforeNext.compareTo(endsIn) > 0 ? beforeNext : endsIn,
     );
+    // مالية القسم: كشف دفتره وحده، وافتتاحيه ما دخله وخرج منه قبل السنة
+    final box = store.activeCashBox;
     final statements = accountStatement(
-      payments: store.payments,
-      expenses: store.expenses,
-      payouts: store.teacherPayouts,
-      opening: book?.opening ?? const {},
+      payments: store.boxPaymentList,
+      expenses: store.boxExpenseList,
+      payouts: store.boxPayoutList,
+      opening: box != null
+          ? walletFlows(payments: store.boxPaymentList, expenses: store.boxExpenseList, payouts: store.boxPayoutList, from: '', until: span.from)
+          : (book?.opening ?? const {}),
       from: span.from,
       until: span.until,
       months: months,

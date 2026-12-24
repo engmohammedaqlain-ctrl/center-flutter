@@ -196,7 +196,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
     );
     if (key != _periodPaymentsKey) {
       final index = _installmentIndex(store);
-      _periodPaymentsValue = store.payments.where((p) => _paymentInPeriod(store, p, index)).toList();
+      // مالية القسم المعروض: دفتره وحده (بلا دفتر = كل السندات)
+      _periodPaymentsValue = store.boxPaymentList.where((p) => _paymentInPeriod(store, p, index)).toList();
       _periodPaymentsKey = key;
     }
     return _periodPaymentsValue;
@@ -204,10 +205,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
 
   /// المصروفات التشغيلية بتاريخها ضمن السنة والفصل — كما في الويب.
   List<Expense> _periodExpenses(AppStore store) =>
-      store.expenses.where((e) => _matchesFinancePeriod(store, paymentDate: e.expenseDate)).toList();
+      store.boxExpenseList.where((e) => _matchesFinancePeriod(store, paymentDate: e.expenseDate)).toList();
 
   /// الرواتب بشهرها لا بيوم صرفها.
-  List<TeacherPayout> _periodPayouts(AppStore store) => store.teacherPayouts
+  List<TeacherPayout> _periodPayouts(AppStore store) => store.boxPayoutList
       .where((p) => _matchesFinancePeriod(
             store,
             paymentDate: p.periodStart.isNotEmpty ? p.periodStart : p.paymentDate,
@@ -250,8 +251,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final total = computeProfitReport(
       payments: const [],
       installments: const [],
-      expenses: store.expenses,
-      payouts: store.teacherPayouts,
+      expenses: store.boxExpenseList,
+      payouts: store.boxPayoutList,
       range: _periodRange(store),
       basis: ProfitBasis.paid,
     ).total;
@@ -358,7 +359,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
       final byId = <String, Installment>{
         for (final i in store.installments) i.id: i,
       };
+      // مالية القسم: مستحقات طلابه وحدهم
+      final box = store.activeCashBox;
       final list = store.dueItems().where((d) {
+        if (box != null && !box.studentIds.contains(d.student.id)) return false;
         final inst = d.installmentId == null ? null : byId[d.installmentId!];
         return _matchesFinancePeriod(
           store,
@@ -1067,7 +1071,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
     // رسوم الفترة بحسب سنة الرسوم: المطلوب منها وما سُدّد وما بقي
     Widget? feesLine;
     if (paymentsBasis == 'installment' && financeYearFilter != 'all') {
-      final insts = store.installments.where(
+      final insts = store.boxInstallmentList.where(
         (i) => _matchesFinancePeriod(store, yearId: i.academicYearId, dueDate: isoDate(i.dueDate)),
       );
       final required = insts.fold<double>(0, (a, i) => a + i.chargeable);
