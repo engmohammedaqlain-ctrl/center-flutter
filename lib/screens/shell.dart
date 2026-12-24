@@ -770,7 +770,8 @@ class _Header extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  name,
+                  // القسم المعروض بجانب اسم المدرسة، كالعام في الهيدر
+                  store.activeDivision == null ? name : '$name · ${store.activeDivision!.name}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -784,6 +785,13 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          // تبديل القسم بجوار العام: لا يظهر إلا والميزة فاعلة وفيها قسم — `DivisionSwitcher`
+          if (store.divisionsEnabled)
+            _HeaderIconButton(
+              tooltip: store.activeDivision?.name ?? 'كل الأقسام',
+              icon: Icons.layers_outlined,
+              onTap: () => _showDivisionPicker(context, store),
+            ),
           _HeaderIconButton(
             tooltip: store.viewedAcademicYear?.label ?? 'العام الدراسي',
             icon: Icons.calendar_today_rounded,
@@ -820,6 +828,43 @@ class _HeaderIconButton extends StatelessWidget {
     if (tooltip == null) return btn;
     return Tooltip(message: tooltip!, child: btn);
   }
+}
+
+/// «الكل» ثم أسماء الأقسام — `divisionOptions`.
+Future<void> _showDivisionPicker(BuildContext context, AppStore store) {
+  final options = <(String?, String)>[(null, 'الكل'), for (final d in store.divisions) (d.id, d.name)];
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.white,
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('عرض قسم', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.heading)),
+            const SizedBox(height: 8),
+            for (final (id, label) in options)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  store.activeDivisionId == id ? Icons.check_circle : Icons.circle_outlined,
+                  color: store.activeDivisionId == id ? AppColors.success : AppColors.muted,
+                  size: 20,
+                ),
+                title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                onTap: () {
+                  store.setActiveDivision(id);
+                  Navigator.pop(ctx);
+                },
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> _showYearPicker(BuildContext context, AppStore store) {

@@ -19,6 +19,7 @@ import '../widgets/widgets.dart';
 import 'attendance_print.dart';
 import 'announcement_sheet.dart';
 import 'attendance_screen.dart';
+import 'divisions_sheet.dart';
 import 'notes_parts.dart';
 import 'passwords_print.dart';
 import 'report_cards_sheet.dart';
@@ -105,15 +106,24 @@ class _ClassesScreenState extends State<ClassesScreen> {
                     tier == 'all' ? '${orderedGrades.length} مرحلة' : '${rooms.length} في هذه المرحلة',
                   ],
                 ),
-                if (store.roomsInViewedYear.isNotEmpty)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.table_view_outlined, size: 18),
-                      label: const Text('بيانات طلاب المدرسة (Excel)'),
-                      onPressed: () => downloadSchoolStudents(context, store),
-                    ),
-                  ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    // الأقسام: والميزة فاعلة، لمن يدير الصفوف
+                    if (store.isFeatureOn('divisions') && canEdit)
+                      TextButton.icon(
+                        icon: const Icon(Icons.layers_outlined, size: 18),
+                        label: const Text('الأقسام'),
+                        onPressed: () => showDivisionsSheet(context, store),
+                      ),
+                    if (store.roomsInViewedYear.isNotEmpty)
+                      TextButton.icon(
+                        icon: const Icon(Icons.table_view_outlined, size: 18),
+                        label: const Text('بيانات طلاب المدرسة (Excel)'),
+                        onPressed: () => downloadSchoolStudents(context, store),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 // تمرير المراحل أفقياً ليس تمريراً للقائمة: لا يُخفي زر «صف جديد»
                 NotificationListener<ScrollNotification>(

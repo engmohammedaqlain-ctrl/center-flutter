@@ -1115,6 +1115,43 @@ class _UserFormScreenState extends State<UserFormScreen> {
   }
 }
 
+/// القسم الافتراضي للحساب — `UserAccessModal.tsx`: يفتح عليه، ويبقى له اختيار «الكل». يُحفظ فوراً.
+class _DivisionDefaultField extends StatelessWidget {
+  const _DivisionDefaultField({required this.store, required this.userId});
+
+  final AppStore store;
+  final String userId;
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = store.divisionDefaults[userId] ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: DropdownButtonFormField<String>(
+        initialValue: saved,
+        decoration: const InputDecoration(
+          labelText: 'القسم',
+          helperText: 'يفتح الحساب على هذا القسم، ويبقى له اختيار «الكل»',
+          isDense: true,
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('الكل')),
+          for (final d in store.divisions) DropdownMenuItem(value: d.id, child: Text(d.name)),
+        ],
+        onChanged: (v) async {
+          if (v == null || v == saved) return;
+          try {
+            await store.setDivisionDefault(userId, v);
+            if (context.mounted) showAppSnack(context, 'تم حفظ القسم');
+          } on StoreException catch (e) {
+            if (context.mounted) showAppSnack(context, e.message, error: true);
+          }
+        },
+      ),
+    );
+  }
+}
+
 class UserAccessScreen extends StatefulWidget {
   const UserAccessScreen({super.key, required this.user});
 
@@ -1177,6 +1214,8 @@ class _UserAccessScreenState extends State<UserAccessScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         children: [
+          // القسم الذي يفتح عليه الحساب: ناعم، يُعدَّل ولو قُفلت الصلاحيات (المدير وحساب هذا الجهاز)
+          if (store.divisionsEnabled) _DivisionDefaultField(store: store, userId: u.id),
           if (isAdmin)
             const _AdminAccessNote()
           else ...[

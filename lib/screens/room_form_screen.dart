@@ -27,6 +27,8 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
   late final notes = TextEditingController(text: widget.room?.notes ?? '');
   late String grade = widget.room?.gradeLevel.trim() ?? '';
   late String teacherId = widget.room?.teacherId ?? '';
+  /// قسم الشعبة؛ `null` حتى تُقرأ: الجديدة تأخذ القسم المعروض في الهيدر.
+  String? division;
   String tier = 'secondary';
   final errors = FieldErrors();
   bool _seeded = false;
@@ -38,6 +40,7 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
     super.didChangeDependencies();
     if (_seeded) return;
     _seeded = true;
+    division = widget.room?.divisionId ?? (StoreScope.of(context).activeDivisionId ?? '');
     final room = widget.room;
     if (room != null) {
       // «أخرى» تعود للثانوية كما في `handleOpenEdit`
@@ -78,6 +81,8 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
           tier: tier,
           academicYearId: widget.room?.academicYearId ?? '',
         ),
+        // القسم يُكتب والميزة فاعلة فقط؛ مطفأة لا يُمسّ الحقل
+        divisionId: store.divisionsEnabled ? (division ?? '') : null,
       );
       showAppSnack(context, widget.room == null ? 'تم إضافة "$trimmed"' : 'تم تعديل "$trimmed"');
       Navigator.pop(context);
@@ -164,6 +169,19 @@ class _RoomFormScreenState extends State<RoomFormScreen> {
                 ),
               ],
             ),
+
+            if (store.divisionsEnabled) ...[
+              _gap,
+              const FieldLabel('القسم'),
+              AppDropdown<String>(
+                value: store.divisions.any((d) => d.id == division) ? division! : '',
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('-- غير محدد --')),
+                  for (final d in store.divisions) DropdownMenuItem(value: d.id, child: Text(d.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => division = v ?? ''),
+              ),
+            ],
 
             // ── ٢. الإشراف والسعة ───────────────────────────────────────────
             const FormSection(icon: Icons.groups_outlined, title: 'الإشراف والسعة'),
