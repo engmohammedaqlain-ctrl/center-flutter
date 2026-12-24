@@ -1995,16 +1995,19 @@ class SyncService {
 
   /// إنهاء عمليات رُفعت بنجاح — لا يُحذف صف الطابور إن تغيّر أثناء الانتظار.
   void _completeActions(List<PendingSync> actions, {required bool markSynced}) {
-    for (final a in actions) {
-      final current = local.pendingSyncs.where((p) => p.id == a.id).firstOrNull;
-      final unchanged =
-          current != null && current.createdAt == a.createdAt && current.action == a.action;
-      if (unchanged) {
-        local.pendingSyncs.removeWhere((p) => p.id == a.id);
-      }
-      if (markSynced && unchanged) {
-        local.markSynced(a.tableName, a.recordId);
-      }
+    // مرور واحد على الطابور لا مرور لكل عملية: طابور بالآلاف كان يجمّد الشاشة
+    final queued = {for (final p in local.pendingSyncs) p.id: p};
+    final done = [
+      for (final a in actions)
+        if (queued[a.id] case final current?)
+          if (current.createdAt == a.createdAt && current.action == a.action) a,
+    ];
+    if (done.isEmpty) return;
+    final ids = {for (final a in done) a.id};
+    local.pendingSyncs.removeWhere((p) => ids.contains(p.id));
+    if (!markSynced) return;
+    for (final a in done) {
+      local.markSynced(a.tableName, a.recordId);
     }
   }
 
@@ -2019,7 +2022,7 @@ class SyncService {
   }) {
     final now = DateTime.now().toUtc().toIso8601String();
     for (final a in actions) {
-      final current = local.pendingSyncs.where((p) => p.id == a.id).firstOrNull;
+      final current = queued[a.id];
       // تعديل جديد وصل أثناء الرفع صفّر العداد عمداً: لا يُحمَّل فشل الحمولة القديمة
       if (current == null || current.createdAt != a.createdAt) continue;
       if (!transient) current.retryCount = current.retryCount + 1;
@@ -2061,6 +2064,7 @@ class SyncService {
   /// رُفع متأخراً كان يحمل وقتاً أقدم من آخر سحب لجهاز آخر فلا يصله أبداً.
   ///
   /// ولا يُكتب فوق سجل له تعديل معلّق محلياً، ولا فوق نسخة معلّقة أحدث.
+    final queued = {for (final p in local.pendingSyncs) p.id: p};
   Future<PullOutcome> pullFromCloud(
     String tenantId, {
     PullProgressCallback? onProgress,
