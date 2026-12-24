@@ -3373,10 +3373,20 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   /// المفاتيح القديمة داخل `colors` تبقى مقروءةً: أجهزةٌ لم تُحدَّث بعد ما زالت
   /// تكتب فيها، وسجلٌّ حُفظ قبل العمود الجديد لا يفقد رسمه ولا رسومه الإضافية.
   AppSettings get settings {
-    final stored = AppSettings.fromMap(_storedSettingsMap);
-    if (_storedSettingsMap.isNotEmpty) return stored;
+    // تُقرأ لكل طالب ولكل علامة: فك النص مرة لكل تغيّر لا مرة لكل قراءة
+    final raw = db.settings[institutionSettingsKey];
+    final cached = _settingsCache;
+    if (cached != null && identical(cached.raw, raw)) return cached.value;
+    final map = _storedSettingsMap;
+    final stored = AppSettings.fromMap(map);
+    if (map.isNotEmpty) {
+      _settingsCache = (raw: raw!, value: stored);
+      return stored;
+    }
     return stored.copyWith(seatFee: _legacySeatFee, feeItems: _legacyFeeItems);
   }
+
+  ({String raw, AppSettings value})? _settingsCache;
 
   Map<String, dynamic> get _storedSettingsMap => _decodeMap(db.settings[institutionSettingsKey]);
 
