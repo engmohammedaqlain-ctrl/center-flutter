@@ -97,6 +97,11 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     'students',
     'student_years',
     'enrollments',
+    // صغيرة ولا شاشة تطلبها بـ ensureTables: بدونها هنا كانت طلبات الدفع ووسائله
+    // وسجل الشعب تختفي بعد كل إعادة فتح، والسحب التدريجي لا يعيدها
+    'payment_requests',
+    'payment_methods',
+    'student_sections',
   ];
 
   /// جداول ثقيلة تُؤجَّل حتى تطلبها الشاشة أو يطبّقها السحب وهي محمّلة.
