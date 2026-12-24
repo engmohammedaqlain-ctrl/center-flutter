@@ -246,7 +246,7 @@ Future<Uint8List?> buildReportCardsPdf(
                   return [
                     '${i + 1}',
                     cards[i].studentName,
-                    a == null ? '—' : '$a%',
+                    a == null ? '—' : '${reportAvgText(a)}%',
                     '${ranks[cards[i].id] ?? '—'}',
                     reportResultText(a, pass),
                   ];
@@ -345,7 +345,7 @@ pw.Widget _cardPage(
   final misses = card.misses?.where((m) => !firstTermOnly || term1End.isEmpty || m.date.compareTo(term1End) <= 0).toList();
   final absent = misses?.where((m) => m.status == 'absent').length ?? 0;
   final excused = misses?.where((m) => m.status == 'excused').length ?? 0;
-  String pct(int? v) => v == null ? '—' : '$v%';
+  String pct(double? v) => v == null ? '—' : '${reportAvgText(v)}%';
 
   return pw.Column(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -430,7 +430,7 @@ pw.Widget _partTable(ReportCardStudent card, ReportCardPart part, double pass) {
     rows: [
       for (final r in rows)
         [r.row.excludeFromAverage ? '${r.row.subjectName} (†)' : r.row.subjectName, reportPartMax(r.cell.max!), r.cell.text, _result(reportResultText(r.cell.pct, pass))],
-      ['المعدل', '', average == null ? '—' : '$average%', _result(reportResultText(average, pass))],
+      ['المعدل', '', average == null ? '—' : '${reportAvgText(average)}%', _result(reportResultText(average, pass))],
     ],
   );
 }

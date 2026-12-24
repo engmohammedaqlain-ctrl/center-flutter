@@ -82,4 +82,30 @@ void main() {
     expect(reportCardAverage(a, ReportCardTerms.both, part: mid), 75);
     expect(reportClassRanks([a, b], ReportCardTerms.both, part: mid), {'b': 1, 'a': 2});
   });
+
+  test('المعدل مقرّب لخانتين عشريتين، ويُطبع بلا أصفار زائدة (الويب 2.16.1)', () {
+    SubjectGradeSummary scored(String id, double score) {
+      final list = [
+        for (final comp in ['q', 'm1', 'f'])
+          Evaluation(id: '$id-$comp', studentId: 's', title: '', score: score, maxScore: 100, term: 'term_1', componentId: comp, subjectId: id),
+      ];
+      final term1 = computeTermGrade(list, scheme, 'term_1', fullMark: 100);
+      final term2 = computeTermGrade(const [], scheme, 'term_2', fullMark: 100);
+      return SubjectGradeSummary(subjectId: id, subjectName: id, term1: term1, term2: term2, fullMark: 100,
+          yearGrade: computeYearGrade(term1, term2, fullMark: 100));
+    }
+
+    ReportCardStudent card(String id, List<double> scores) => ReportCardStudent(id: id, studentName: id, gradeLevel: '', section: '',
+        rows: [for (final (i, s) in scores.indexed) scored('s$i', s)], homeroomName: '');
+    // (90 + 85 + 80.5) / 3 = 85.1666… = 85.17
+    final a = card('a', [90, 85, 80.5]);
+    expect(reportCardAverage(a, ReportCardTerms.term1), 85.17);
+    // 85.17 و85 كانا بالتقريب القديم 85 و85: ترتيب واحد. الآن يتقدم الأعلى.
+    final b = card('b', [85, 85]);
+    expect(reportClassRanks([a, b], ReportCardTerms.term1), {'a': 1, 'b': 2});
+    expect(reportAvgText(85.17), '85.17');
+    expect(reportAvgText(85.5), '85.5');
+    expect(reportAvgText(85.0), '85');
+    expect(reportAvgText(85.005), '85.01');
+  });
 }

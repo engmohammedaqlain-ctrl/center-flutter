@@ -71,7 +71,18 @@ List<SubjectGradeSummary> buildReportCardRows(
   return (text: '${(term.currentScore ?? 0).round()}*', partial: true, pct: term.currentAverage);
 }
 
-int? _avg(Iterable<double> list) => list.isEmpty ? null : (list.reduce((a, b) => a + b) / list.length).round();
+/// تقريب لخانتين عشريتين — `roundTwo` (الويب 2.16.1): 87.456 = 87.46.
+double _roundTwo(double n) => (n * 100 + 1e-10).round() / 100;
+
+double? _avg(Iterable<double> list) => list.isEmpty ? null : _roundTwo(list.reduce((a, b) => a + b) / list.length);
+
+/// المعدل كما يُطبع: 87.45، 87.5، 87 — بلا أصفار زائدة كأرقام الويب.
+String reportAvgText(num v) {
+  final r = _roundTwo(v.toDouble());
+  if (r == r.roundToDouble()) return '${r.round()}';
+  final t = r.toStringAsFixed(2);
+  return t.endsWith('0') ? t.substring(0, t.length - 1) : t;
+}
 
 /// مكوّن واحد تُطبع له الشهادة وحده (الشهري، النصفي...) — `ReportCardPart`: بفصله واسمه، فيطابق
 /// نظيره في كل مادة ولو اختلف توزيعها.
@@ -125,14 +136,14 @@ String reportPartMax(double max) => _oneDecimal(max);
 String reportResultText(num? pct, double passPercent) => pct == null ? '—' : (pct >= passPercent ? 'ناجح' : 'راسب');
 
 /// معدل الفصل الأول، والثاني، والسنة على الشهادة.
-({int? t1, int? t2, int? year}) reportAverages(ReportCardStudent card) => (
+({double? t1, double? t2, double? year}) reportAverages(ReportCardStudent card) => (
       t1: _avg([for (final r in card.countedRows) if (reportTermCell(r.term1).pct case final p?) p]),
       t2: _avg([for (final r in card.countedRows) if (reportTermCell(r.term2).pct case final p?) p]),
       year: _avg([for (final r in card.countedRows) if (r.yearGrade?.percent case final p?) p]),
     );
 
-/// معدل الشهادة: مكوّن واحد، أو الفصل الأول وحده، أو معدل السنة.
-int? reportCardAverage(ReportCardStudent card, ReportCardTerms terms, {ReportCardPart? part}) {
+/// معدل الشهادة: مكوّن واحد، أو الفصل الأول وحده، أو معدل السنة (مقرّب لخانتين عشريتين).
+double? reportCardAverage(ReportCardStudent card, ReportCardTerms terms, {ReportCardPart? part}) {
   if (part != null) {
     return _avg([for (final r in card.countedRows) if (reportPartCell(r, part).pct case final p?) p]);
   }
