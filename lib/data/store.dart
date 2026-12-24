@@ -10009,17 +10009,20 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   // خمسين ألفاً، و«الكل حاضر» لشعبة يمسحها مرة لكل طالب. الفهرس هنا يُتحقّق منه
   // عند كل استعمال — السجل في موضعه يحمل المعرّف نفسه — فإن تغيّر الجدول من
   // مسارٍ آخر أُعيد بناؤه، ولا تُعاد نتيجة قديمة أبداً.
-  final _idIndexes = <String, ({Object list, Map<String, int> map})>{};
+  final _idIndexes = <String, ({Object list, Map<String, int> map, int rev, int length})>{};
 
   T? _byId<T>(String table, List<T> list, String id, String Function(T) idOf) {
     final cached = _idIndexes[table];
     if (cached != null && identical(cached.list, list)) {
       final i = cached.map[id];
       if (i != null && i < list.length && idOf(list[i]) == id) return list[i];
+      // الفهرس مطابق للجدول والسجل ليس فيه: غائبٌ فعلاً. كان كل معرّف غائب يبني
+      // الفهرس كله، فآلاف المحذوفات × عشرات آلاف العلامات تجمّد التطبيق نصف دقيقة
+      if (i == null && cached.rev == tableRev(table) && cached.length == list.length) return null;
     }
     // الفهرس قديم أو غائب أو السجل ليس فيه: بناءٌ واحد ثم حكمٌ نهائي
     final map = <String, int>{for (var i = 0; i < list.length; i++) idOf(list[i]): i};
-    _idIndexes[table] = (list: list, map: map);
+    _idIndexes[table] = (list: list, map: map, rev: tableRev(table), length: list.length);
     final i = map[id];
     return i == null ? null : list[i];
   }
@@ -10342,6 +10345,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     if (deferredTables.contains(table) && !loadedTables.contains(table)) {
       forgetServerStamps(table, ids);
       unawaited(db.deleteRecords(table, ids));
+      if (_ledgerTables.contains(table)) unawaited(_bumpLedgerGen());
       return;
     }
     if (table == 'tenants' || table == 'student_attachments') {
@@ -10402,8 +10406,9 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     } else if (row != null) {
       markRecord(table, id);
     } else if (loadedTables.contains(table)) {
-      // حذفٌ رُفع: تعليمه «للكتابة» كان سيُلغي حذفه المنتظر فيعود الصف من القرص
-      markRecord(table, id, deleted: true);
+      // حذفٌ رُفع: تعليمه «للكتابة» كان سيُلغي حذفه المنتظر فيعود الصف من القرص.
+      // الذاكرة لم تتغيّر، فلا يُلمس ختم الجدول وإلا أُعيد بناء فهرسه لكل حذف
+      _markIds(table, [id], deleted: true);
     }
     markDirty(_pendingTable);
     _rememberSynced(table, id, row);

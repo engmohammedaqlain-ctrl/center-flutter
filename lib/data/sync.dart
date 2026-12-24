@@ -812,16 +812,57 @@ bool isMissingTableError(int status, String body) =>
 /// السجلات القديمة أبداً: جهاز سحب الطلاب قبل `parent_portal_code` يبقى بلا كلمة
 /// مرور ولي الأمر وهي في السحابة — ثم يعرض «توليد»، وأي تعديل على الطالب يرفع
 /// الحقل فارغاً فيمحوها. البصمة تُحفظ مع الختم، فيعود أول سحب بعد التحديث كاملاً.
-final String pullColumnsSignature = () {
+final String pullColumnsSignature = columnsSignature(tableAllowedColumns);
+
+/// بصمة أعمدة مجموعة جداول.
+String columnsSignature(Map<String, List<String>> columns) {
   // FNV-1a بـ 32 بت: ثابتة بين التشغيلات والإصدارات، بخلاف `hashCode`
   var hash = 0x811c9dc5;
-  for (final entry in tableAllowedColumns.entries) {
+  for (final entry in columns.entries) {
     for (final unit in '${entry.key}:${entry.value.join(',')};'.codeUnits) {
       hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
     }
   }
   return hash.toRadixString(16);
-}();
+}
+
+/// بصمة كل جدول وحده: عمودٌ جديد في جدول يعيد جلبه هو، لا جداول المدرسة كلها.
+final Map<String, String> tableColumnSignatures = {
+  for (final e in tableAllowedColumns.entries) e.key: columnsSignature({e.key: e.value}),
+};
+
+/// أعمدة أُضيفت بعد آخر إصدار حفظ بصمة واحدة للجداول كلها (2.12): بها تُعرف جداول
+/// التحديث الأول وحدها، ولا يُضاف إليها شيء بعده.
+const _columnsSinceSingleSignature = <String, List<String>>{
+  'subjects': ['exclude_from_average'],
+  'rooms': ['division_id'],
+  'payments': ['division_id'],
+  'teacher_payouts': ['division_id'],
+  'expenses': ['division_id'],
+};
+
+/// البصمة الواحدة كما حفظها إصدار 2.12.
+final String singleSignatureBefore = columnsSignature({
+  for (final e in tableAllowedColumns.entries)
+    e.key: [
+      for (final c in e.value)
+        if (!(_columnsSinceSingleSignature[e.key]?.contains(c) ?? false)) c,
+    ],
+});
+
+/// الجداول التي تغيّرت أعمدتها منذ آخر سحب: [stored] بصمات الجداول المحفوظة، و[single]
+/// البصمة الواحدة من إصدار أقدم. `null` = غير معروف، فتُعاد كلها.
+Set<String>? tablesWithNewColumns(Map<String, String>? stored, String? single) {
+  if (stored != null) {
+    return {
+      for (final e in tableColumnSignatures.entries)
+        if (stored[e.key] != e.value) e.key,
+    };
+  }
+  if (single == pullColumnsSignature) return {};
+  if (single == singleSignatureBefore) return _columnsSinceSingleSignature.keys.toSet();
+  return null;
+}
 
 /// هل يحمل الجدول عمود `updated_at`؟
 ///
@@ -1552,6 +1593,9 @@ class SyncService {
   Future<List<String>> _pendingRemoteDeletes(String tenantId) async {
     final since = await _cursor(tenantId, deletesCursor);
     final keys = <String>[];
+    final pending = {for (final p in local.pendingSyncs) '${p.tableName}:${p.recordId}'};
+    await local.ensureStampsLoaded();
+    var n = 0;
 
     for (var from = 0; ; from += pullPageSize) {
       final page = await _select(
@@ -1567,17 +1611,16 @@ class SyncService {
       if (page == null) return keys;
 
       for (final row in page) {
+        if (++n % 128 == 0) await UiBudget.yieldIfNeeded();
         final table = '${row['table_name'] ?? ''}';
         final id = '${row['record_id'] ?? ''}';
         if (table.isEmpty || id.isEmpty) continue;
-        final pending = local.pendingSyncs.any(
-          (p) => p.tableName == table && p.recordId == id,
-        );
+        final stamp = local.serverStamp(table, id);
         final applies = shouldApplyRemoteDelete(
-          existsLocally: local.recordOf(table, id) != null,
-          localStamp: local.serverStamp(table, id),
+          existsLocally: stamp != null || local.recordOf(table, id) != null,
+          localStamp: stamp,
           deletedAt: '${row['deleted_at'] ?? ''}',
-          isPending: pending,
+          isPending: pending.contains('$table:$id'),
         );
         if (applies) keys.add('$table:$id');
       }
@@ -2021,6 +2064,7 @@ class SyncService {
     bool transient = false,
   }) {
     final now = DateTime.now().toUtc().toIso8601String();
+    final queued = {for (final p in local.pendingSyncs) p.id: p};
     for (final a in actions) {
       final current = queued[a.id];
       // تعديل جديد وصل أثناء الرفع صفّر العداد عمداً: لا يُحمَّل فشل الحمولة القديمة
@@ -2064,7 +2108,6 @@ class SyncService {
   /// رُفع متأخراً كان يحمل وقتاً أقدم من آخر سحب لجهاز آخر فلا يصله أبداً.
   ///
   /// ولا يُكتب فوق سجل له تعديل معلّق محلياً، ولا فوق نسخة معلّقة أحدث.
-    final queued = {for (final p in local.pendingSyncs) p.id: p};
   Future<PullOutcome> pullFromCloud(
     String tenantId, {
     PullProgressCallback? onProgress,
@@ -2077,6 +2120,7 @@ class SyncService {
     // عمودٌ جديد في التطبيق لا يغيّر ختم السيرفر لسجل قديم، فلا يصل أبداً:
     // تغيّر بصمة الأعمدة يُصفّر المؤشرات فيعود السحب التالي كاملاً مرة واحدة
     await _resetCursorsIfColumnsChanged(tenantId);
+    await _skipOldDeletesOnFreshDevice(tenantId);
 
     // الجلب شبكيٌّ فيُطلب للجداول معاً، والتطبيق محليٌّ فيسير بترتيب الجداول بعده
     // المرفقات لا تُسحب دورياً: صورها تُجلب عند فتح السجل الذي تخصه وحده
@@ -2640,6 +2684,19 @@ class SyncService {
     }
   }
 
+  /// جهاز فارغ لا شيء عليه ليُحذف: يبدأ سجل المحذوفات من آخر ما فيه الآن بدل تنزيله كله
+  /// (70 ألف صف عند المستر). يُؤخذ قبل السحب، فما يُحذف أثناءه يصل بعده.
+  Future<void> _skipOldDeletesOnFreshDevice(String tenantId) async {
+    if (await _cursor(tenantId, deletesCursor) != null) return;
+    if (syncedTables.any((t) => local.serverStampsOf(t).isNotEmpty)) return;
+    for (final t in syncedTables) {
+      if (await local.countOf(t) > 0) return;
+    }
+    final last = await _select('deleted_records', tenantId, columns: 'deleted_at', from: 0, to: 0, order: 'deleted_at.desc');
+    if (last == null || last.isEmpty) return;
+    await _setCursor(tenantId, deletesCursor, '${last.first['deleted_at'] ?? ''}');
+  }
+
   /// ما حُذف في السحابة منذ آخر سحب، من سجل المحذوفات الذي تملؤه القاعدة.
   ///
   /// إعادة تطبيق حذف قديم لا تضرّ: سجلٌ أُعيد إنشاؤه بعده يحمل ختماً أحدث فيبقى.
@@ -2647,6 +2704,7 @@ class SyncService {
     var since = await _cursor(tenantId, deletesCursor);
     var maxStamp = since;
     var removed = 0;
+    await local.ensureStampsLoaded();
 
     for (var from = 0; ; from += pullPageSize) {
       final page = await _select(
@@ -2662,26 +2720,34 @@ class SyncService {
       // الجدول غير منشور بعد (هجرة لم تُنفَّذ): الحذف يُكتشف بالسحب الكامل
       if (page == null) return removed;
 
+      final pending = {for (final p in local.pendingSyncs) '${p.tableName}:${p.recordId}'};
+      // الحذف جملةً لكل جدول: حذف كل سجل وحده كان مسحاً للجدول كله
+      final gone = <String, Set<String>>{};
+      var n = 0;
       for (final row in page) {
+        if (++n % 128 == 0) await UiBudget.yieldIfNeeded();
         final table = '${row['table_name'] ?? ''}';
         final id = '${row['record_id'] ?? ''}';
         final deletedAt = '${row['deleted_at'] ?? ''}';
         maxStamp = laterStamp(maxStamp, deletedAt);
-        if (table.isEmpty || id.isEmpty || !syncedTables.contains(table))
-          continue;
-
-        final pending = local.pendingSyncs.any(
-          (p) => p.tableName == table && p.recordId == id,
-        );
+        if (table.isEmpty || id.isEmpty || !syncedTables.contains(table)) continue;
+        final stamp = local.serverStamp(table, id);
         final applies = shouldApplyRemoteDelete(
-          existsLocally: local.recordOf(table, id) != null,
-          localStamp: local.serverStamp(table, id),
+          // الجدول غير المفتوح ليس في الذاكرة: ختمه المحفوظ يدل أنه على القرص
+          existsLocally: stamp != null || local.recordOf(table, id) != null,
+          localStamp: stamp,
           deletedAt: deletedAt,
-          isPending: pending,
+          isPending: pending.contains('$table:$id'),
         );
-        if (!applies) continue;
-        local.removeIds(table, [id]);
-        removed++;
+        if (applies) gone.putIfAbsent(table, () => {}).add(id);
+      }
+      // ما عُدّل أثناء الإفساح صار له عملية في الطابور: يُترك لها
+      final nowPending = {for (final p in local.pendingSyncs) '${p.tableName}:${p.recordId}'};
+      for (final e in gone.entries) {
+        final ids = [for (final id in e.value) if (!nowPending.contains('${e.key}:$id')) id];
+        if (ids.isEmpty) continue;
+        local.removeIds(e.key, ids);
+        removed += ids.length;
       }
 
       if (page.length < pullPageSize) break;
@@ -2973,12 +3039,23 @@ class SyncService {
   Future<void> _resetCursorsIfColumnsChanged(String tenantId) async {
     final prefs = await SharedPreferences.getInstance();
     final key = columnsSignatureKey(tenantId);
-    if (prefs.getString(key) == pullColumnsSignature) return;
+    final tablesKey = '${key}_tables';
+    Map<String, String>? stored;
+    try {
+      final raw = prefs.getString(tablesKey);
+      if (raw != null) stored = Map<String, String>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      stored = null;
+    }
+    final changed = tablesWithNewColumns(stored, prefs.getString(key));
+    if (stored != null && changed!.isEmpty) return;
 
-    for (final table in [...syncedTables, deletesCursor]) {
+    // سجل المحذوفات لا يُعاد: أعمدته لا تتغيّر، وإعادته عشرات آلاف الصفوف بلا فائدة
+    for (final table in changed ?? syncedTables) {
       await prefs.remove(cursorKey(tenantId, table));
     }
     await prefs.setString(key, pullColumnsSignature);
+    await prefs.setString(tablesKey, jsonEncode(tableColumnSignatures));
   }
 
   Future<String?> _cursor(String tenantId, String table) async {
