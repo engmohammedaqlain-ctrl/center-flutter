@@ -1,11 +1,15 @@
 import 'dart:convert';
 
 import 'package:center_mobile/data/demo_data.dart';
+import 'package:center_mobile/data/grade_publish.dart';
 import 'package:center_mobile/data/institution.dart';
 import 'package:center_mobile/data/payment_methods.dart';
 import 'package:center_mobile/data/store.dart';
+import 'package:center_mobile/data/supabase.dart';
 import 'package:center_mobile/data/system_features.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 AppStore _store() {
   final s = AppStore.forTesting();
@@ -30,6 +34,31 @@ void _cloudRow(AppStore s, Map<String, dynamic> colors, {Map<String, dynamic>? s
 }
 
 void main() {
+  test('إعداد لم يُرفع بعد لا ترجعه هوية السحابة عند فتح التطبيق', () async {
+    final s = _store()..networkEnabled = true;
+    SupabaseAuth.restore(
+      access: 'token',
+      refresh: 'refresh',
+      expiry: DateTime.now().add(const Duration(hours: 1)),
+      savedClaims: {'role': 'tenant_admin', 'tenant_id': s.tenantId},
+    );
+    addTearDown(SupabaseAuth.clear);
+    _cloudRow(s, {}, settings: {'moodle_hide_unpaid': true});
+    await s.hydrateInstitution();
+    final cloud = Map<String, dynamic>.from(s.extraCloud['institution_settings']!.single);
+    await s.writeSettingsPatch({'moodle_hold_grace_days': 10});
+    expect(s.pendingSyncs.where((p) => p.tableName == 'institution_settings'), isNotEmpty);
+
+    await http.runWithClient(
+      s.pullInstitutionIdentity,
+      () => MockClient((_) async => http.Response(jsonEncode([cloud]), 200, headers: {'content-type': 'application/json; charset=utf-8'})),
+    );
+    await s.hydrateInstitution();
+
+    expect(s.settings.moodleHoldGraceDays, 10);
+    expect(s.settings.moodleHideUnpaid, isTrue);
+  });
+
   group('إعدادات المنشأة تصل من سطح المكتب إلى الجوال', () {
     test('رسم حجز المقعد يُستعاد من عمود الإعدادات', () async {
       final s = _store();

@@ -4863,7 +4863,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
     await startRealtime();
     unawaited(refreshCurrentTenant().catchError((_) {}));
     // اسحب هوية المنشأة قبل أي كتابة محلية — وإلا رُفعت الألوان الافتراضية فوق السحابة
-    await _pullInstitutionIdentity();
+    await pullInstitutionIdentity();
     await hydrateInstitution();
     await deviceReceiptCode();
     await primeReceiptCounter();
@@ -4876,7 +4876,8 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   }
 
   /// سحب صفّ الهوية وحده قبل المزامنة الكاملة — خفيف وسريع.
-  Future<void> _pullInstitutionIdentity() async {
+  @visibleForTesting
+  Future<void> pullInstitutionIdentity() async {
     final tid = tenantId;
     if (tid == null || !networkEnabled) return;
     try {
@@ -4891,7 +4892,6 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
             ..remove('tenant_id')
             ..['sync_status'] = 'synced',
       ];
-      putRows('institution_settings', cleaned);
       // أسقط/صحّح رفعاً معلّقاً كان سيكتب فوق السحابة بهوية فارغة أو ألوان افتراضية
       final cloud = cleaned.first;
       final cloudLogo = _usableImageData(cloud['logo']);
@@ -4913,6 +4913,15 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
           markDirty(_pendingTable);
         }
       }
+      // ما عُدّل هنا ولم يُرفع أحدث من السحابة: كان إغلاق التطبيق قبل الرفع يُرجع
+      // الإعداد القديم على الشاشة عند الفتح، ولا يصحّحه السحب لأن الختم لم يتغيّر
+      for (final p in pendingSyncs) {
+        if (p.tableName != 'institution_settings' || p.recordId != tid) continue;
+        for (final e in {...?p.payload}.entries) {
+          if (e.key != 'id' && e.key != 'updated_at' && e.key != 'tenant_id') cleaned.first[e.key] = e.value;
+        }
+      }
+      putRows('institution_settings', cleaned);
     } catch (_) {
       // بلا شبكة أو رفض: نُكمل بالهوية المحلية إن وُجدت
     }
