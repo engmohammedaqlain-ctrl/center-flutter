@@ -184,6 +184,13 @@ void main() {
       expect(s.activeCashBox!.studentIds, containsAll(ids));
       expect(s.boxPaymentList.every((p) => p.studentId.isEmpty ? p.divisionId == 'div_g' : s.activeCashBox!.studentIds.contains(p.studentId)), isTrue);
       expect(s.boxInstallmentList.every((i) => s.activeCashBox!.studentIds.contains(i.studentId)), isTrue);
+      // «القسط الجاي» لطلاب القسم وحدهم
+      final day = DateTime(2000);
+      final inBox = s.projectRemainingYear(today: day);
+      s.setActiveDivision(null);
+      expect(s.projectRemainingYear(today: day), greaterThan(inBox), reason: 'المدرسة كلها أكبر من قسم فيه شعبة');
+      s.setActiveDivision('div_g');
+      expect(s.projectRemainingYear(today: day), inBox);
       // «الكل»: كل الحركات من جديد
       s.setActiveDivision(null);
       expect(identical(s.boxPaymentList, s.payments), isTrue);

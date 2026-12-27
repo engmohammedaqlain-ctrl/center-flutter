@@ -391,7 +391,11 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
   List<DueItem> _dueCache = const [];
 
   /// شارة المالية في الشريط: من الخبيئة فقط — لا حساب ثقيل في كل إعادة رسم.
-  int get dueItemsBadgeCount => _dueRev < 0 ? 0 : _dueCache.length;
+  int get dueItemsBadgeCount {
+    if (_dueRev < 0) return 0;
+    final box = activeCashBox;
+    return box == null ? _dueCache.length : _dueCache.where((d) => box.studentIds.contains(d.student.id)).length;
+  }
 
   static String looseKey(String studentId, String date) => '$studentId|$date';
   static String ownedKey(String ownerId, String studentId, String date) => '$ownerId|$studentId|$date';
@@ -3592,8 +3596,10 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
 
   double projectRemainingYear({DateTime? today}) {
     final day = today ?? DateTime.now();
+    // مالية القسم: طلابه وحدهم كباقي أرقام المستحقات
+    final box = activeCashBox;
     final stamp =
-        '$viewedAcademicYearId|${day.year}-${day.month}-${day.day}|${installments.length}|${students.length}';
+        '$viewedAcademicYearId|${day.year}-${day.month}-${day.day}|${installments.length}|${students.length}|${identityHashCode(box)}';
     if (_projectRemainingStamp == stamp && _projectRemainingCached != null) {
       return _projectRemainingCached!;
     }
@@ -3607,7 +3613,7 @@ class AppStore extends ChangeNotifier implements SyncLocalStore {
       }
     }
     var total = 0.0;
-    for (final student in students.where((s) => s.status == 'active')) {
+    for (final student in boxStudents(students, box).where((s) => s.status == 'active')) {
       final scheduled = scheduledBy[student.id] ?? 0.0;
       final credit = student.balance > 0 ? student.balance : 0.0;
       final projected = scheduled - credit;
